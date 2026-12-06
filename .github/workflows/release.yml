@@ -1,5 +1,6 @@
 # Builds the FolderX installer on GitHub's Windows machines and publishes it as a release.
-# Start it by pushing a version tag:   git tag v1.0.1   then   git push origin v1.0.1
+# Start it from GitHub: Actions > Release > Run workflow, type the version (e.g. 1.0.1).
+# Or push a version tag:   git tag v1.0.1   then   git push origin v1.0.1
 # Installed copies of FolderX see the new release and offer "Update to 1.0.1".
 #
 # Optional (private code, public downloads): set the repository variable RELEASES_REPO to a public
@@ -9,6 +10,11 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, like 1.0.1"
+        required: true
 
 permissions:
   contents: write
@@ -26,12 +32,15 @@ jobs:
       - name: Version from tag
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
+          $version = "${{ inputs.version }}"
+          if (-not $version) { $version = "${{ github.ref_name }}" }
+          $version = $version.Trim().TrimStart("v")
           $repo = "${{ vars.RELEASES_REPO }}"
           if (-not $repo) { $repo = "${{ github.repository }}" }
           python app/packaging/set_version.py $version $repo
           "FOLDERX_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
           "RELEASES_REPO=$repo" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "RELEASE_TAG=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Install build tools
         run: |
@@ -60,7 +69,8 @@ jobs:
         with:
           repository: ${{ env.RELEASES_REPO }}
           token: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           name: FolderX ${{ env.FOLDERX_VERSION }}
           generate_release_notes: true
           files: dist/FolderX_Setup.exe
