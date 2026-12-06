@@ -1,0 +1,5 @@
+# Running FolderX from source (developer copy)
+numpy
+pywebview>=5.3
+# optional: speech-to-text on this machine (or use app\setup_gpu_speech.bat)
+# faster-whisper

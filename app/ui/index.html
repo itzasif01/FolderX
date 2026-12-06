@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FolderX</title>
+<style>
+  :root {
+    --orange: #f26b1d; --orange-2: #ff8a3d; --orange-soft: #fff0e6;
+    --ink: #1c1c1f; --ink-2: #606068; --ink-3: #9b9ba3; --line: rgba(30,20,10,.08);
+    --card: rgba(255,255,255,.74); --green: #22a559; --red: #d93b3b; --amber: #c98a00;
+    --r: 16px; --shadow: 0 1px 1px rgba(90,45,10,.04), 0 8px 24px rgba(120,60,20,.07);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink);
+    background: radial-gradient(900px 520px at 88% -12%, #ffd6b8 0%, transparent 62%),
+                radial-gradient(760px 520px at -12% 112%, #ffe3cc 0%, transparent 60%), #f7f2ee; background-attachment: fixed; }
+  .app { max-width: 960px; margin: 0 auto; padding: 14px 16px 20px; display: grid; gap: 10px; }
+  .top { display: flex; align-items: center; gap: 10px; padding: 2px 4px 4px; }
+  .top h1 { font-size: 19px; margin: 0; font-weight: 600; letter-spacing: -.2px; }
+  .top h1 span { color: var(--orange); }
+  .stats { margin-left: auto; color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stats b { color: var(--ink); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid rgba(255,255,255,.95); border-radius: var(--r);
+    box-shadow: var(--shadow); padding: 13px 15px; backdrop-filter: blur(12px); min-width: 0; }
+  .card h2 { font-size: 14.5px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 7px; }
+  .row3 { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 10px; }
+  @media (max-width: 760px) { .row3 { grid-template-columns: 1fr; } }
+  .stack { display: grid; gap: 9px; align-content: start; }
+  .between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .muted { color: var(--ink-2); font-size: 12.5px; }
+  .tiny { color: var(--ink-3); font-size: 11.5px; }
+  button { font: inherit; font-size: 13px; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.95); color: var(--ink); padding: 6px 11px; transition: background .15s, border-color .15s; }
+  button:hover:not(:disabled) { border-color: rgba(30,20,10,.16); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--orange); border-color: var(--orange); color: #fff; font-weight: 600; box-shadow: 0 2px 8px rgba(242,107,29,.28); }
+  button.primary:hover:not(:disabled) { background: #e35e12; }
+  button.danger { color: var(--red); }
+  button.icon { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; flex: none; }
+  button.ghost { border-color: transparent; background: transparent; color: var(--ink-2); padding: 3px 6px; font-size: 12px; }
+  button.ghost:hover:not(:disabled) { color: var(--orange); }
+  input[type=text], input[type=number], select { font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 10px;
+    padding: 6px 9px; background: rgba(255,255,255,.95); color: var(--ink); width: 100%; outline: none; }
+  input:focus, select:focus { border-color: rgba(242,107,29,.55); box-shadow: 0 0 0 3px rgba(242,107,29,.12); }
+  label.field { display: grid; gap: 4px; font-size: 11.5px; color: var(--ink-2); }
+  /* source folder */
+  .sources { display: grid; gap: 4px; max-height: 58px; overflow: auto; }
+  .source { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
+  .source .ic { font-style: normal; flex: none; font-size: 12px; }
+  .source span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+  .source button { border: none; background: none; color: var(--ink-3); padding: 0 4px; font-size: 12px; opacity: 0; }
+  .source:hover button { opacity: 1; }
+  .foot { margin-top: auto; }
+  /* models + rate */
+  .model-row { display: flex; gap: 6px; }
+  .rate { display: flex; align-items: center; gap: 6px; }
+  .rate input { width: 64px; text-align: center; }
+  .unit { display: inline-flex; background: rgba(30,20,10,.05); border-radius: 9px; padding: 2px; }
+  .unit button { border: none; background: transparent; padding: 3px 9px; font-size: 11.5px; border-radius: 7px; color: var(--ink-2); box-shadow: none; }
+  .unit button.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(30,20,10,.05); border-radius: 10px; padding: 2px; gap: 2px; }
+  .seg button { border: none; background: transparent; padding: 4px; font-size: 12px; color: var(--ink-2); box-shadow: none; }
+  .seg button.on { background: var(--orange); color: #fff; font-weight: 600; box-shadow: 0 1px 4px rgba(242,107,29,.3); }
+  .seg button:not(.on):hover { background: rgba(255,255,255,.8); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--ink-3); flex: none; }
+  .dot.ok { background: var(--green); } .dot.bad { background: var(--red); } .dot.warn { background: var(--amber); }
+  /* AI connection */
+  .bar { display: flex; align-items: center; gap: 10px; padding: 10px 15px; }
+  .bar .sp { flex: 1; }
+  .switch { width: 40px; height: 22px; border-radius: 11px; background: #ddd8d3; position: relative; flex: none; opacity: .7; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  /* progress */
+  .progress { display: grid; grid-template-columns: 46px 1fr auto; gap: 14px; align-items: center; }
+  .ring { width: 44px; height: 44px; }
+  .ring circle { fill: none; stroke-width: 5; }
+  .ring .track { stroke: rgba(30,20,10,.08); }
+  .ring .bar { stroke: var(--ink-2); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .4s; }
+  .ring.spin { animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ptitle { font-weight: 600; font-size: 15px; }
+  #pSub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pbar { height: 7px; border-radius: 4px; background: rgba(30,20,10,.07); overflow: hidden; margin-top: 7px; }
+  .pbar div { height: 100%; width: 0; background: linear-gradient(90deg, var(--orange), var(--orange-2)); border-radius: 4px; transition: width .4s; }
+  .pct { font-size: 18px; font-weight: 500; text-align: right; }
+  .pmore { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+  .steps { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+  .step { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(30,20,10,.05); color: var(--ink-2); }
+  .step.active { background: var(--orange-soft); color: #b44a0c; } .step.done { background: #e7f6ed; color: #1b7a43; }
+  details.log summary { cursor: pointer; color: var(--ink-3); font-size: 11.5px; list-style: none; white-space: nowrap; }
+  details.log summary::-webkit-details-marker { display: none; }
+  details.log[open] { flex-basis: 100%; }
+  .pmore:has(details.log[open]) { flex-wrap: wrap; }
+  details.log pre { max-height: 200px; overflow: auto; background: #1d1d20; color: #e9e9ee; padding: 9px 11px; border-radius: 10px; font-size: 11.5px; white-space: pre-wrap; margin: 6px 0 0; }
+  /* search */
+  .search { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 999px; }
+  .search input { border: none; background: transparent; font-size: 14px; padding: 7px 0; box-shadow: none; }
+  .search select { width: auto; border-radius: 999px; font-size: 12px; padding: 5px 8px; }
+  .go { width: 38px; height: 38px; border-radius: 50%; background: var(--orange); border: none; display: grid; place-items: center; padding: 0; flex: none; box-shadow: 0 2px 8px rgba(242,107,29,.3); }
+  .go:hover:not(:disabled) { background: #e35e12; }
+  .results { display: grid; gap: 8px; }
+  .result { display: grid; grid-template-columns: 124px 1fr; gap: 12px; background: var(--card); border: 1px solid rgba(255,255,255,.95); border-radius: 14px; padding: 8px; box-shadow: var(--shadow); }
+  .result img, .result .noimg { width: 124px; height: 70px; object-fit: cover; border-radius: 9px; background: #eee; display: grid; place-items: center; color: var(--ink-3); font-size: 12px; }
+  .result .title { font-weight: 600; word-break: break-all; font-size: 13px; }
+  .result .meta { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
+  .badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(30,20,10,.05); color: var(--ink-2); }
+  .badge.speech { background: #eef3ff; color: #3355aa; } .badge.visual { background: var(--orange-soft); color: #b44a0c; }
+  .badge.weak { background: #fff6dd; color: #8a6200; }
+  .result .desc { color: var(--ink-2); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .result .acts { display: flex; gap: 6px; margin-top: 4px; }
+  .result .acts button { padding: 2px 8px; font-size: 11.5px; }
+  .note { padding: 8px 12px; border-radius: 12px; background: #fff6dd; color: #6b4d00; font-size: 12px; }
+  /* organize (collapsible) */
+  details.org > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+  details.org > summary::-webkit-details-marker { display: none; }
+  details.org > summary .chev { margin-left: auto; color: var(--ink-3); transition: transform .2s; }
+  details.org[open] > summary .chev { transform: rotate(90deg); }
+  .org-body { display: grid; gap: 9px; margin-top: 11px; }
+  .org-grid { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; }
+  .org-help { font-size: 11.5px; color: var(--ink-2); }
+  .org-help b { color: var(--ink); }
+  .org-warn { color: var(--amber); }
+  #modeSeg { grid-template-columns: 1fr 1fr; }
+  .plan { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.7); }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td { text-align: left; padding: 5px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { position: sticky; top: 0; background: #faf6f2; font-weight: 600; color: var(--ink-2); }
+  td.st-ready { color: #1b7a43; } td.st-error { color: var(--red); } td.st-skip, td.st-done { color: var(--ink-3); }
+  /* models & setup sheet */
+  .sheet { position: fixed; inset: 0; background: rgba(40,25,15,.22); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 20; padding: 18px; }
+  .sheet-panel { width: min(680px, 100%); max-height: calc(100vh - 36px); overflow: auto; background: #fbf8f5; border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(60,30,10,.25); padding: 16px 18px 18px; }
+  .setup-list { display: grid; gap: 6px; }
+  .setup-sub { font-size: 11px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .5px; margin: 12px 2px 6px; }
+  .item { display: grid; grid-template-columns: 14px 1fr auto; gap: 11px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px; }
+  .item .name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .item .name code { font-weight: 400; font-size: 11px; color: var(--ink-3); }
+  .item .desc { font-size: 11.5px; color: var(--ink-2); }
+  .item .err { font-size: 11.5px; color: var(--red); margin-top: 2px; }
+  .item .act { display: flex; align-items: center; gap: 8px; min-width: 150px; justify-content: flex-end; }
+  .item .size { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+  .item .inst { display: inline-flex; align-items: center; gap: 5px; background: var(--orange); border-color: var(--orange); color: #fff; font-weight: 600; padding: 5px 11px; font-size: 12px; }
+  .item .inst:hover:not(:disabled) { background: #e35e12; }
+  .item .ok { color: var(--green); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  .item .prog { width: 150px; }
+  .item .prog .pbar { margin-top: 4px; }
+  .item .prog .ptxt { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); }
+  .item .x { border: none; background: none; color: var(--ink-3); padding: 2px 4px; box-shadow: none; }
+  .pill { font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--orange-soft); color: #b44a0c; }
+  .pill.req { background: #eef3ff; color: #3355aa; }
+  .state-dot { width: 9px; height: 9px; border-radius: 50%; background: #d9d9de; justify-self: center; }
+  .state-dot.on { background: var(--green); } .state-dot.busy { background: var(--orange); } .state-dot.bad { background: var(--red); }
+  .hbtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 6px 11px; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d1d20; color: #fff; padding: 9px 14px; border-radius: 12px; font-size: 12.5px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; z-index: 30; }
+  .toast.show { opacity: .95; }
+  .ask { width: min(420px, 100%); padding: 18px 20px 16px; }
+  .ask h2 { font-size: 15.5px; margin: 0 0 6px; }
+  .ask-text { color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-line; }
+  .ask-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  button.primary.warn { background: var(--red); border-color: var(--red); box-shadow: 0 2px 8px rgba(217,59,59,.25); }
+  .hbtn.upd { background: var(--orange-soft); border-color: rgba(242,107,29,.35); color: #b44a0c; font-weight: 600; }
+  .stats + .hbtn.upd { margin-left: 4px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <svg width="26" height="26" viewBox="0 0 40 40" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#e2550f"/></linearGradient></defs>
+      <path d="M6 7 Q14 7 20 16 Q26 7 34 7 Q27 13 23.5 20 Q27 27 34 33 Q26 33 20 24 Q14 33 6 33 Q13 27 16.5 20 Q13 13 6 7Z" fill="url(#lg)"/>
+    </svg>
+    <h1>Folder<span>X</span></h1>
+    <div class="stats" id="stats"></div>
+    <button class="hbtn upd hidden" id="updateBtn" title="A new version of FolderX is ready">Update</button>
+    <button class="hbtn" id="setupBtn" title="Install tools and AI models">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
+      Models</button>
+  </header>
+
+  <div class="row3">
+    <section class="card stack">
+      <div class="between"><h2>Source Folder</h2>
+        <button class="icon" id="browseBtn" title="Add a footage folder"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#3a3a3f" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div>
+      <div class="sources" id="sources"></div>
+      <input type="text" id="folderInput" placeholder="Paste a folder path and press Enter">
+      <div class="between foot">
+        <span class="tiny" id="speechNote">Indexed in place, nothing is moved</span>
+        <button class="primary" id="analyzeBtn">Analyze</button>
+      </div>
+    </section>
+    <section class="card stack">
+      <h2><span class="dot" id="ollamaDot"></span>AI Model</h2>
+      <div class="model-row">
+        <select id="visionModel" title="Model that looks at frames and images"></select>
+        <button class="icon" id="moreModels" title="Get more models">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3a3a3f" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>
+      <div class="tiny" id="ollamaNote"></div>
+    </section>
+    <section class="card stack">
+      <h2>Analysis Rate</h2>
+      <div class="rate">
+        <input type="number" id="rateValue" min="0.1" step="any" title="Most frames the AI looks at">
+        <div class="unit" id="rateUnit"><button data-u="min" title="frames per minute">FPM</button><button data-u="sec" title="frames per second">FPS</button></div>
+      </div>
+      <div class="seg" id="presetSeg">
+        <button data-p="fast">Fast</button><button data-p="balanced">Balanced</button><button data-p="detailed">Detailed</button>
+      </div>
+      <div class="tiny" id="rateEstimate"></div>
+      <div class="hidden" id="presetText"></div>
+    </section>
+  </div>
+
+  <section class="card bar">
+    <h2>AI Connection</h2>
+    <span class="tiny">Let Claude &amp; other AI apps search this library</span>
+    <span class="sp"></span>
+    <span class="dot warn"></span><span class="tiny">Coming soon</span>
+    <div class="switch" title="Not built yet"></div>
+  </section>
+
+  <section class="card">
+    <div class="progress">
+      <svg class="ring" id="ring" viewBox="0 0 50 50"><circle class="track" cx="25" cy="25" r="20"/><circle class="bar" id="ringBar" cx="25" cy="25" r="20" stroke-dasharray="125.7" stroke-dashoffset="125.7"/></svg>
+      <div style="min-width:0">
+        <div class="ptitle" id="pTitle">Ready</div>
+        <div class="muted" id="pSub">Add a footage folder and press Analyze.</div>
+        <div class="pbar"><div id="pBar"></div></div>
+      </div>
+      <div style="display:grid;gap:6px;justify-items:end">
+        <div class="pct" id="pPct"></div>
+        <button class="danger hidden" id="stopBtn">Stop</button>
+      </div>
+    </div>
+    <div class="pmore">
+      <div class="steps" id="steps"></div>
+      <details class="log"><summary>Activity log ›</summary><pre id="log"></pre></details>
+    </div>
+  </section>
+
+  <section class="card search">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="text" id="query" placeholder='Search footage... e.g. "a dog barking indoors"'>
+    <select id="kind"><option value="all">Picture + speech</option><option value="visual">Picture</option><option value="speech">Speech</option></select>
+    <button class="go" id="searchBtn" title="Search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </section>
+  <div id="searchNote" class="note hidden"></div>
+  <div class="results" id="results"></div>
+
+  <details class="card org" id="orgCard">
+    <summary><h2>Organize</h2><span class="tiny" id="orgSummary">Sort into folders with new names. Preview first, nothing changes until you confirm.</span>
+      <span class="chev">›</span></summary>
+    <div class="org-body">
+      <div class="org-grid">
+        <label class="field">Where the sorted folders go (same drive as the footage)
+          <input type="text" id="orgRoot" placeholder="D:\Footage - Organized"></label>
+        <button class="icon" id="orgBrowse" title="Browse"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#3a3a3f" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      </div>
+      <div class="seg" id="modeSeg">
+        <button data-m="link">Link · originals stay put</button>
+        <button data-m="move">Move · files leave their folders</button>
+      </div>
+      <div class="org-help" id="orgHelp"></div>
+      <div class="between">
+        <button class="ghost" id="undoBtn">Undo last organizing</button>
+        <div style="display:flex;gap:6px">
+          <button id="previewBtn">Preview</button>
+          <button class="primary" id="organizeBtn" disabled>Organize</button>
+        </div>
+      </div>
+      <div class="plan hidden" id="plan"></div>
+    </div>
+  </details>
+</div>
+
+<div class="sheet hidden" id="setupCard">
+  <div class="sheet-panel">
+    <div class="between"><h2 style="margin:0;font-size:16px">Models &amp; setup</h2>
+      <div style="display:flex;gap:8px;align-items:center"><span class="tiny" id="setupNote"></span>
+        <button id="setupClose">Close</button></div></div>
+    <div class="tiny" style="margin:3px 0 10px">Everything runs on this PC. Each download shows its size and can be resumed.</div>
+    <label class="field">Model for clip summaries &amp; file names
+      <select id="reasoningModel"></select></label>
+    <div class="setup-sub">AI models</div>
+    <div class="setup-list" id="modelList"></div>
+    <div class="setup-sub">Tools</div>
+    <div class="setup-list" id="toolList"></div>
+    <div class="between" style="margin-top:12px"><span class="tiny" id="versionNote"></span>
+      <button class="ghost" id="checkUpdateBtn">Check for updates</button></div>
+  </div>
+</div>
+<div class="sheet hidden" id="askBox">
+  <div class="sheet-panel ask">
+    <h2 id="askTitle"></h2>
+    <div class="ask-text" id="askText"></div>
+    <div class="ask-acts"><button id="askNo">Cancel</button><button class="primary" id="askYes">Continue</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const TOKEN = "__FOLDERX_TOKEN__";
+const $ = (id) => document.getElementById(id);
+let state = null, sources = [], preset = "balanced", mode = "link", lastPlan = null, polling = null;
+const STEP_NAMES = {scan: "Find files", sample: "Scan video", speech: "Speech", describe: "Describe frames",
+                    images: "Read images", analyze: "Understand", index: "Search index", classify: "Folders & names"};
+const PRESET_TEXT = {
+  fast: "Fast: up to 5 frames a minute, checks every 2 s, cuts checked only when obvious.",
+  balanced: "Balanced: up to 10 frames a minute, checks every second. Recommended.",
+  detailed: "Detailed: up to 30 frames a minute, checks twice a second, every possible cut checked."
+};
+let unit = "min", customRate = 0;
+
+async function api(path, body) {
+  const options = {headers: {"X-FolderX-Token": TOKEN}};
+  if (body !== undefined) { options.method = "POST"; options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || ("Error " + response.status));
+  return data;
+}
+function ask(title, text, yes = "Continue", danger = false) {
+  // FolderX's own confirm dialog (the browser's one shows "127.0.0.1 says")
+  return new Promise(resolve => {
+    $("askTitle").textContent = title; $("askText").textContent = text;
+    $("askYes").textContent = yes; $("askYes").classList.toggle("warn", danger);
+    const box = $("askBox"); box.classList.remove("hidden"); $("askYes").focus();
+    const done = (answer) => { box.classList.add("hidden"); document.removeEventListener("keydown", keys); resolve(answer); };
+    const keys = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
+    $("askYes").onclick = () => done(true); $("askNo").onclick = () => done(false);
+    box.onclick = (e) => { if (e.target === box) done(false); };
+    document.addEventListener("keydown", keys);
+  });
+}
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3500); }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function fmtTime(s) { if (s == null) return "?"; s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0"); }
+function fmtEta(s) { if (!s) return ""; if (s < 90) return "about " + Math.round(s) + " s left"; if (s < 5400) return "about " + Math.round(s / 60) + " min left"; return "about " + (s / 3600).toFixed(1) + " h left"; }
+
+let showPathInput = false;
+function renderSources() {
+  const box = $("sources"); box.textContent = "";
+  sources.forEach((path, i) => {
+    const row = el("div", "source");
+    row.appendChild(el("i", "ic", "📁"));
+    const label = el("span"); label.textContent = path; label.title = path; row.appendChild(label);
+    const remove = el("button", "", "✕"); remove.title = "Remove this folder"; remove.onclick = () => { sources.splice(i, 1); saveSources(); }; row.appendChild(remove);
+    box.appendChild(row);
+  });
+  const input = $("folderInput");
+  input.classList.toggle("hidden", sources.length > 0 && !showPathInput);
+  if (sources.length && !showPathInput) {
+    const add = el("button", "ghost", "+ add another folder or paste a path");
+    add.style.justifySelf = "start"; add.style.padding = "0";
+    add.onclick = () => { showPathInput = true; renderSources(); input.focus(); };
+    box.appendChild(add);
+  }
+}
+async function saveSources() {
+  renderSources();
+  const root = $("orgRoot").value.trim();
+  const auto = !root || root.endsWith(" - Organized") || root.toLowerCase().endsWith("folderx_organized");
+  await api("/api/settings", auto && sources.length ? {sources, organize_root: suggestRoot()} : {sources});
+  if (auto) $("orgRoot").value = suggestRoot();
+  await refresh();
+}
+function addSource(path) { path = (path || "").trim().replace(/^"|"$/g, ""); if (!path) return; if (!sources.includes(path)) sources.push(path); $("folderInput").value = ""; showPathInput = false; saveSources(); }
+
+function fillModels(select, models, current) {
+  select.textContent = "";
+  const list = models.length ? [...models] : [current];
+  if (current && !list.includes(current)) list.unshift(current);
+  list.forEach(m => { const o = el("option", "", m); o.value = m; if (m === current) o.selected = true; select.appendChild(o); });
+}
+function setPreset(p) { preset = p; document.querySelectorAll("#presetSeg button").forEach(b => b.classList.toggle("on", b.dataset.p === p)); $("presetText").textContent = PRESET_TEXT[p]; showRate(); }
+function perMinute() { return customRate > 0 ? customRate : ((state && state.presets[preset]) ? state.presets[preset].per_minute : 10); }
+function showRate() {
+  const pm = perMinute();
+  const shown = unit === "min" ? pm : pm / 60;
+  if (document.activeElement !== $("rateValue")) $("rateValue").value = +shown.toFixed(unit === "min" ? 1 : 2);
+  document.querySelectorAll("#rateUnit button").forEach(b => b.classList.toggle("on", b.dataset.u === unit));
+  const measured = state && state.settings.measured_seconds_per_frame;
+  const spf = measured || 1.7;
+  const minutes = pm * 60 * spf / 60;
+  $("rateEstimate").textContent = `≈ ${minutes < 90 ? Math.round(minutes) + " min" : (minutes / 60).toFixed(1) + " h"} of AI work per hour of busy footage`;
+  $("rateEstimate").title = (measured ? "Measured on this PC." : "Estimate. Run the speed test with --save for this PC's number.") +
+    " Calm footage uses fewer frames. " + PRESET_TEXT[preset];
+}
+let rateTimer = null;
+function rateChanged() {
+  let v = parseFloat($("rateValue").value);
+  if (!(v > 0)) return;
+  customRate = unit === "min" ? v : v * 60;
+  customRate = Math.min(customRate, 600);
+  showRate();
+  clearTimeout(rateTimer); rateTimer = setTimeout(() => api("/api/settings", {frames_per_minute: customRate}), 400);
+}
+function setMode(m) { mode = m; document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.m === m)); $("organizeBtn").disabled = true; $("plan").classList.add("hidden"); $("orgSummary").textContent = ORG_HINT; orgHelp(); }
+const ORG_HINT = "Sort into folders with new names. Preview first, nothing changes until you confirm.";
+
+function suggestRoot() {
+  if (!sources.length) return "";
+  const first = sources[0].replace(/[\\/]+$/, "");
+  return first + " - Organized";
+}
+function samePath(a, b) { return a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase(); }
+function orgHelp() {
+  const root = $("orgRoot").value.trim(), box = $("orgHelp"); if (!box) return;
+  const esc = (t) => t.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const name = esc(root ? root.split(/[\\/]/).filter(Boolean).pop() : "the folder above");
+  const inSource = root && sources.some(s => samePath(s, root));
+  let text = mode === "link"
+    ? `<b>Link:</b> your footage folder stays exactly as it is. The sorted, renamed folders appear in <b>${name}</b>, pointing to the same files (no copies, no extra space).`
+    : `<b>Move:</b> files leave your footage folder and live only in the sorted folders inside <b>${name}</b>.`;
+  if (inSource) text += mode === "link"
+    ? ` <span class="org-warn">This is your footage folder, so the originals and the sorted folders will sit side by side. For a clean result use Move, or pick another folder.</span>`
+    : ` <span class="org-warn">This is your footage folder: it gets sorted in place.</span>`;
+  box.innerHTML = text;
+}
+
+function renderStats(s) {
+  const box = $("stats"); box.textContent = "";
+  const parts = [];
+  const add = (label, value) => parts.push([value, label]);
+  add("clips", s.assets - (s.images || 0));
+  if (s.images) add("images", s.images);
+  if (s.hours) add("h", s.hours);
+  if (s.organized) add("organized", s.organized);
+  if (s.errors) add("need attention", s.errors);
+  parts.forEach(([value, label], i) => {
+    if (i) box.appendChild(document.createTextNode("  ·  "));
+    box.appendChild(el("b", "", value)); box.appendChild(document.createTextNode(" " + label));
+  });
+  box.title = `This folder: ${s.assets} items, ${s.hours} h, ${s.shots} shots, ${s.frames_described} frames described` +
+    (s.library_assets != null ? ` · whole library: ${s.library_assets} items` : "");
+}
+
+function renderJob(job) {
+  const running = job.state === "running";
+  $("stopBtn").classList.toggle("hidden", !running);
+  $("analyzeBtn").disabled = running; $("organizeBtn").disabled = running || !lastPlan || !lastPlan.summary.ready;
+  const titles = {idle: "Ready", running: job.kind === "organize" ? "Organizing..." : "Analyzing Footage...", finished: "Done", stopped: "Stopped", failed: "Something went wrong"};
+  $("pTitle").textContent = titles[job.state] || job.state;
+  let sub = job.message || ""; if (job.current) sub += (sub ? " · " : "") + job.current.split(/[\\/]/).pop();
+  if (job.error) sub = job.error;
+  if (job.state === "idle") sub = (state && state.stats && state.stats.assets) ?
+      "This folder is analyzed. Search below, or press Analyze to check for new footage." : "Add a footage folder and press Analyze.";
+  $("pSub").textContent = sub + (running && job.eta_seconds ? " · " + fmtEta(job.eta_seconds) : "");
+  const pct = job.percent;
+  $("pPct").textContent = pct != null && job.state !== "idle" ? Math.round(pct) + "%" : "";
+  $("pBar").style.width = (pct != null ? pct : (job.state === "finished" ? 100 : 0)) + "%";
+  const ringPct = job.state === "finished" ? 100 : (pct != null ? pct : (running ? 25 : 0));
+  $("ringBar").style.strokeDashoffset = 125.7 * (1 - ringPct / 100);
+  $("ringBar").style.stroke = job.state === "finished" ? "var(--green)" : "";
+  $("ring").classList.toggle("spin", running && pct == null);
+  const steps = $("steps"); steps.textContent = "";
+  if (job.kind === "analyze") {
+    const finished = job.state === "finished";
+    Object.entries(job.steps).forEach(([key, v]) => {
+      if (key === "images" && !v.total) return;     // no images in this run
+      // a step with nothing to do (everything already analysed) counts as done once the run finishes
+      const nothing = !v.total && finished;
+      const done = (v.total && v.done >= v.total) || nothing, active = !done && v.done > 0;
+      const label = STEP_NAMES[key] + (v.total ? ` ${v.done}/${v.total}` : (nothing ? " ✓ already done" : ""));
+      const chip = el("span", "step" + (done ? " done" : active ? " active" : ""), label);
+      steps.appendChild(chip);
+    });
+  }
+  const log = $("log"); const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.textContent = (job.log || []).join("\n"); if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+async function refresh() {
+  state = await api("/api/state");
+  const s = state.settings;
+  sources = s.sources || []; renderSources();
+  fillModels($("visionModel"), state.models, s.vision_model);
+  fillModels($("reasoningModel"), state.models, s.reasoning_model);
+  $("ollamaDot").className = "dot " + (state.ollama_error ? "bad" : "ok");
+  $("ollamaNote").textContent = state.ollama_error ? state.ollama_error + ". Start Ollama, then reload." : "Runs on this PC · press + for more models";
+  $("ollamaNote").style.color = state.ollama_error ? "var(--red)" : "";
+  $("speechNote").textContent = "Indexed in place · speech " + (state.speech.available ? "on" : "off");
+  $("speechNote").title = state.speech.available ? "Talking in clips is transcribed and searchable" : "Install the speech model in Models to transcribe talking";
+  customRate = +s.frames_per_minute || 0;
+  setPreset(s.preset || "balanced"); setMode(s.organize_mode || "link");
+  if (!$("orgRoot").value) $("orgRoot").value = state.suggested_root || "";
+  orgHelp();
+  renderStats(state.stats); renderJob(state.job);
+  if (state.job.state === "running") startPolling();
+}
+function startPolling() {
+  if (polling) return;
+  polling = setInterval(async () => {
+    try {
+      const job = await api("/api/job"); renderJob(job);
+      if (job.state !== "running") { clearInterval(polling); polling = null; const st = await api("/api/state"); renderStats(st.stats);
+        if (job.kind === "organize") preview();
+        if (job.kind === "analyze" && job.state === "finished") $("orgCard").open = true; }
+    } catch (e) { /* server restarting */ }
+  }, 1200);
+}
+
+async function search() {
+  const query = $("query").value.trim(); if (!query) return;
+  $("searchBtn").disabled = true; const box = $("results"); box.textContent = ""; $("searchNote").classList.add("hidden");
+  try {
+    const data = await api("/api/search", {query, kind: $("kind").value, limit: 12});
+    if (data.note) { $("searchNote").textContent = data.note; $("searchNote").classList.remove("hidden"); }
+    data.results.forEach(r => box.appendChild(resultCard(r)));
+  } catch (e) { toast(e.message); }
+  $("searchBtn").disabled = false;
+}
+function resultCard(r) {
+  const card = el("div", "result");
+  if (r.frame_id) { const img = el("img"); img.loading = "lazy"; img.alt = ""; card.appendChild(img);
+    fetch("/api/frame/" + r.frame_id, {headers: {"X-FolderX-Token": TOKEN}}).then(x => x.ok ? x.blob() : null).then(b => { if (b) img.src = URL.createObjectURL(b); }); }
+  else card.appendChild(el("div", "noimg", "Speech"));
+  const body = el("div");
+  body.appendChild(el("div", "title", r.filename));
+  const meta = el("div", "meta");
+  meta.appendChild(el("span", "badge " + r.kind, r.kind === "speech" ? "Said" : "Seen"));
+  const isImage = r.shot_type === "image";
+  meta.appendChild(el("span", "badge", isImage ? "image" : fmtTime(r.start) + " – " + fmtTime(r.end)));
+  if (r.folder_category) meta.appendChild(el("span", "badge", r.folder_category));
+  if (r.shot_type) meta.appendChild(el("span", "badge", r.shot_type));
+  meta.appendChild(el("span", "badge" + (r.strength === "weak" ? " weak" : ""), (r.strength === "weak" ? "weak match " : "match ") + r.score.toFixed(2)));
+  body.appendChild(meta);
+  body.appendChild(el("div", "desc", r.kind === "speech" ? "“" + r.transcript + "”" : (r.description || "")));
+  const acts = el("div", "acts");
+  const open = el("button", "", "Show in folder"); open.onclick = () => api("/api/open", {path: r.path}).catch(e => toast(e.message));
+  const copy = el("button", "", "Copy path + time"); copy.onclick = () => { navigator.clipboard.writeText(isImage ? r.path : `${r.path} @ ${fmtTime(r.start)}-${fmtTime(r.end)}`); toast("Copied"); };
+  acts.appendChild(open); acts.appendChild(copy); body.appendChild(acts);
+  card.appendChild(body); return card;
+}
+
+async function preview() {
+  const root = $("orgRoot").value.trim();
+  try {
+    lastPlan = await api("/api/organize/preview", {root, mode});
+    const s = lastPlan.summary;
+    $("orgSummary").textContent = `${s.ready} ready · ${s.done} already organized · ${s.skip} skipped · ${s.error} problems`;
+    $("organizeBtn").disabled = !s.ready;
+    const plan = $("plan"); plan.textContent = ""; plan.classList.remove("hidden");
+    const table = el("table"); const head = el("tr"); ["Status", "Clip", "Goes to", "Note"].forEach(h => head.appendChild(el("th", "", h))); table.appendChild(head);
+    lastPlan.items.forEach(i => {
+      const tr = el("tr");
+      tr.appendChild(el("td", "st-" + i.status, i.status));
+      tr.appendChild(el("td", "", i.filename));
+      tr.appendChild(el("td", "", i.category ? i.category + "/" + (i.new_filename || "") : "—"));
+      tr.appendChild(el("td", "", i.reason || "")); table.appendChild(tr);
+    });
+    plan.appendChild(table);
+  } catch (e) { toast(e.message); }
+}
+
+$("browseBtn").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) addSource(r.path); else toast("No folder chosen (or the folder picker isn't available — paste the path instead)."); };
+$("folderInput").onkeydown = (e) => { if (e.key === "Enter") addSource(e.target.value); };
+$("analyzeBtn").onclick = async () => {
+  if ($("folderInput").value.trim()) addSource($("folderInput").value);
+  try { await api("/api/settings", {vision_model: $("visionModel").value, reasoning_model: $("reasoningModel").value, preset});
+        await api("/api/analyze", {folders: sources}); startPolling(); } catch (e) { toast(e.message); }
+};
+$("stopBtn").onclick = () => api("/api/stop", {}).then(() => toast("Stopping after the current step..."));
+document.querySelectorAll("#presetSeg button").forEach(b => b.onclick = () => { customRate = 0; setPreset(b.dataset.p); api("/api/settings", {preset, frames_per_minute: 0}); });
+document.querySelectorAll("#rateUnit button").forEach(b => b.onclick = () => { unit = b.dataset.u; showRate(); });
+$("rateValue").oninput = rateChanged;
+$("rateValue").onblur = showRate;
+document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => setMode(b.dataset.m));
+$("visionModel").onchange = () => api("/api/settings", {vision_model: $("visionModel").value});
+$("reasoningModel").onchange = () => api("/api/settings", {reasoning_model: $("reasoningModel").value});
+$("searchBtn").onclick = search; $("query").onkeydown = (e) => { if (e.key === "Enter") search(); };
+$("orgBrowse").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) { $("orgRoot").value = r.path; orgHelp(); setMode(mode); } };
+$("orgRoot").oninput = () => { orgHelp(); $("organizeBtn").disabled = true; $("plan").classList.add("hidden"); $("orgSummary").textContent = ORG_HINT; };
+$("previewBtn").onclick = preview;
+$("organizeBtn").onclick = async () => {
+  if (!lastPlan) return;
+  const n = lastPlan.summary.ready;
+  const ok = mode === "link"
+    ? await ask(`Organize ${n} files?`, "They'll appear in the sorted folders with their new names. Your original files stay exactly where they are.\nYou can undo this later.", "Organize")
+    : await ask(`Move ${n} files?`, "They'll leave their current folders and live only in the sorted folders. Premiere projects that use the old locations will need relinking.\nYou can undo this later.", "Move files", true);
+  if (!ok) return;
+  try { await api("/api/organize/execute", {root: $("orgRoot").value.trim(), mode, confirm: true}); startPolling(); } catch (e) { toast(e.message); }
+};
+$("undoBtn").onclick = async () => {
+  if (!await ask("Undo organizing?", "Everything FolderX organized is put back: sorted links are removed and moved files return to their original folders.", "Undo", true)) return;
+  try { const r = await api("/api/organize/undo", {root: $("orgRoot").value.trim()}); toast(`Undone: ${r.undone}` + (r.problems.length ? `, ${r.problems.length} problems` : "")); preview(); refresh(); }
+  catch (e) { toast(e.message); }
+};
+// ---------------------------------------------------------------- setup: tools and models
+let setupTimer = null, setupBusyBefore = false;
+function fmtSize(bytes) {
+  if (!bytes) return "";
+  const gb = bytes / 1073741824;
+  return gb >= 1 ? (gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)) + " GB" : Math.max(1, Math.round(bytes / 1048576)) + " MB";
+}
+const DL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg>';
+function setupItem(it) {
+  const row = el("div", "item");
+  const busy = it.status === "downloading" || it.status === "installing";
+  row.appendChild(el("span", "state-dot" + (it.status === "installed" ? " on" : busy ? " busy" : it.status === "error" ? " bad" : "")));
+  const info = el("div");
+  const name = el("div", "name", it.label);
+  if (it.name) name.appendChild(el("code", "", it.name));
+  if (it.name === "qwen3-vl:4b-instruct") name.appendChild(el("span", "pill", "Default"));
+  else if (it.required) name.appendChild(el("span", "pill req", "Required"));
+  info.appendChild(name);
+  info.appendChild(el("div", "desc", it.note || ""));
+  if (it.status === "error") info.appendChild(el("div", "err", it.message));
+  row.appendChild(info);
+  const act = el("div", "act");
+  if (it.status === "installed") {
+    act.appendChild(el("span", "size", fmtSize(it.size)));
+    act.appendChild(el("span", "ok", "✓ Installed"));
+  } else if (busy) {
+    const prog = el("div", "prog");
+    const pct = it.total ? Math.min(100, 100 * it.done / it.total) : 0;
+    const txt = el("div", "ptxt");
+    txt.appendChild(el("span", "", it.status === "installing" ? (it.message || "Installing...") :
+      (it.total ? `${fmtSize(it.done) || "0 MB"} of ${fmtSize(it.total)}` : (it.message || "Starting..."))));
+    txt.appendChild(el("span", "", it.total && it.status !== "installing" ? Math.round(pct) + "%" : ""));
+    prog.appendChild(txt);
+    const bar = el("div", "pbar"); const fill = el("div"); fill.style.width = (it.status === "installing" ? 100 : pct) + "%";
+    bar.appendChild(fill); prog.appendChild(bar); act.appendChild(prog);
+    const x = el("button", "x", "✕"); x.title = "Cancel (you can resume later)";
+    x.onclick = () => api("/api/setup/cancel", {component: it.id}).then(loadSetup);
+    if (it.status === "downloading") act.appendChild(x);
+  } else {
+    const start = it.id === "ollama" && /press Start/.test(it.note || "");
+    const btn = el("button", "inst");
+    btn.innerHTML = DL_ICON + "<span></span>";
+    btn.querySelector("span").textContent = start ? "Start" : (it.status === "error" ? "Retry " : "Install ") + (fmtSize(it.size) || "");
+    btn.onclick = async () => {
+      if (it.id === "ollama" && !start && !await ask("Install Ollama?", "FolderX will download Ollama's own installer (about " + (fmtSize(it.size) || "1 GB") + ") and run it. Ollama runs the AI models on this PC.", "Install")) return;
+      btn.disabled = true;
+      try { await api("/api/setup/install", {component: it.id}); } catch (e) { toast(e.message); }
+      loadSetup();
+    };
+    if (it.id.startsWith("model:") && !lastSetup.ollama_running) { btn.disabled = true; btn.title = "Install Ollama first"; }
+    act.appendChild(btn);
+  }
+  row.appendChild(act);
+  return row;
+}
+let lastSetup = {};
+async function loadSetup() {
+  let st;
+  try { st = await api("/api/setup"); } catch (e) { return; }
+  lastSetup = st;
+  const tools = $("toolList"), models = $("modelList");
+  tools.textContent = ""; models.textContent = "";
+  st.tools.forEach(t => tools.appendChild(setupItem(t)));
+  st.models.forEach(m => models.appendChild(setupItem(m)));
+  if (st.other_models && st.other_models.length)
+    models.appendChild(el("div", "tiny", "Also installed in Ollama: " + st.other_models.join(", ")));
+  $("setupNote").textContent = st.ready ? "Ready to analyze" : "Install the Required items to start";
+  $("setupBtn").classList.toggle("primary", !st.ready);
+  const busy = [...st.tools, ...st.models].some(i => i.status === "downloading" || i.status === "installing");
+  if (setupBusyBefore && !busy) refresh().catch(() => {});      // new models appear in the dropdowns
+  setupBusyBefore = busy;
+  clearTimeout(setupTimer);
+  if (!$("setupCard").classList.contains("hidden") || busy) setupTimer = setTimeout(loadSetup, busy ? 800 : 4000);
+}
+function showSetup(open) { $("setupCard").classList.toggle("hidden", !open); if (open) loadSetup(); }
+$("setupBtn").onclick = () => showSetup($("setupCard").classList.contains("hidden"));
+$("setupClose").onclick = () => showSetup(false);
+$("setupCard").onclick = (e) => { if (e.target === $("setupCard")) showSetup(false); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("setupCard").classList.contains("hidden")) showSetup(false); });
+$("moreModels").onclick = () => showSetup(true);
+api("/api/setup").then(st => { lastSetup = st; if (!st.ready) showSetup(true); else loadSetup(); }).catch(() => {});
+
+// ---------------------------------------------------------------- updates
+let updTimer = null, lastUpdate = {};
+function showUpdate(u) {
+  lastUpdate = u;
+  const btn = $("updateBtn"), p = u.progress || {};
+  $("versionNote").textContent = "FolderX " + (u.current || "") + (u.enabled ? "" : " · updates off in this copy");
+  $("checkUpdateBtn").classList.toggle("hidden", !u.enabled);
+  const busy = p.status === "downloading" || p.status === "installing";
+  btn.classList.toggle("hidden", !(u.available || busy));
+  btn.disabled = busy;
+  btn.textContent = busy ? (p.status === "installing" ? "Installing update..." :
+      "Updating " + (p.total ? Math.round(100 * p.done / p.total) + "%" : "...")) : "Update to " + u.version;
+  if (p.status === "error" && showUpdate.lastError !== p.message) { showUpdate.lastError = p.message; toast("Update failed: " + p.message); }
+  clearTimeout(updTimer);
+  if (busy) updTimer = setTimeout(() => api("/api/update").then(showUpdate).catch(() => {}), 800);
+}
+$("updateBtn").onclick = async () => {
+  const u = lastUpdate;
+  const notes = (u.notes || "").trim();
+  if (!await ask(`Update to FolderX ${u.version}?`, `Download ${fmtSize(u.size) || "the update"}, then FolderX closes, updates and opens again by itself.\nYour library, settings and models stay as they are.` +
+      (notes ? "\n\nWhat's new:\n" + notes.slice(0, 600) : ""), "Update now")) return;
+  try { await api("/api/update/install", {}); } catch (e) { return toast(e.message); }
+  api("/api/update").then(showUpdate);
+};
+$("checkUpdateBtn").onclick = async () => {
+  $("checkUpdateBtn").disabled = true;
+  try { const u = await api("/api/update/check", {}); showUpdate(u);
+    toast(u.error ? "Could not check: " + u.error : u.available ? `FolderX ${u.version} is available` : "You have the newest version"); }
+  catch (e) { toast(e.message); }
+  $("checkUpdateBtn").disabled = false;
+};
+setTimeout(() => api("/api/update").then(showUpdate).catch(() => {}), 4000);     // after the background check
+
+refresh().catch(e => toast(e.message));
+</script>
+</body>
+</html>

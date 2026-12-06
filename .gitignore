@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+
+# Build output (the installer is published on GitHub Releases, not committed)
+build-temp/
+dist/
+
+# Local data: libraries, caches, settings and logs stay on each PC
+database/
+cache/
+config/
+logs/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Footage and big media never belong in the repository
+*.mp4
+*.mov
+*.mxf
+*.mts
+*.m2ts
+*.mkv
+*.avi
+*.wav
+*.mp3
+*.r3d
+*.braw
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
