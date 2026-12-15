@@ -84,8 +84,18 @@ def probe(path):
     }
 
 
+def clean_path(path):
+    """Windows long-path spelling (\\\\?\\C:\\..., as Premiere writes it) -> normal path."""
+    path = str(path or "")
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\") or path.startswith("//?/"):
+        return path[4:]
+    return path
+
+
 def _norm(path):
-    return os.path.normcase(os.path.abspath(path)).rstrip("\\/")
+    return os.path.normcase(os.path.abspath(clean_path(path))).rstrip("\\/")
 
 
 def is_inside(path, folder):
@@ -101,7 +111,14 @@ def in_folders(path, folders):
 
 def iter_media_files(folders, exclude_roots=()):
     for folder in folders:
-        folder = os.path.abspath(folder)
+        folder = os.path.abspath(clean_path(folder))
+        if os.path.isfile(folder):       # a single file (e.g. only the files of a Premiere project)
+            name = os.path.basename(folder)
+            ext = os.path.splitext(name)[1].lower()
+            if (ext in config.VIDEO_EXTENSIONS or ext in config.AUDIO_EXTENSIONS or ext in config.IMAGE_EXTENSIONS) \
+                    and not name.startswith("._"):
+                yield folder, os.path.dirname(folder)
+            continue
         if not os.path.isdir(folder):
             continue
         # An output folder is only skipped when it sits INSIDE the footage folder.

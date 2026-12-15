@@ -47,7 +47,12 @@ var FX = (function () {
         if (!app.project || !app.project.rootItem) throw new Error('Open a Premiere project first.');
         return app.project;
     }
-    function pathKey(p) { return String(p || '').replace(/\//g, '\\').toLowerCase(); }
+    function pathKey(p) {
+        p = String(p || '').replace(/\//g, '\\');
+        if (p.indexOf('\\\\?\\UNC\\') === 0) p = '\\\\' + p.substring(8);    // Windows long-path spelling
+        else if (p.indexOf('\\\\?\\') === 0) p = p.substring(4);
+        return p.toLowerCase();
+    }
 
     // ------------------------------------------------------------ walking the project
     function walk(bin, binPath, binId, out) {

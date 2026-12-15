@@ -28,6 +28,8 @@ CATEGORIES = {
     "Document": "08_Images/Documents",
     "Photo": "08_Images/Photos",
     "Graphic": "08_Images/Graphics",
+    "Logo": "08_Images/Logos",
+    "Website": "08_Images/Website-Screens",
     "Other": "08_Images/Other",
 }
 
@@ -37,7 +39,7 @@ Look at the image and read its text.
 
 Return JSON only:
 {
-  "category": "Client Review | Client Message | Payment Proof | Results | Screenshot | Document | Photo | Graphic | Other",
+  "category": "Client Review | Client Message | Payment Proof | Results | Website | Logo | Screenshot | Document | Photo | Graphic | Other",
   "platform": "app or site it comes from (e.g. Google Reviews, Fiverr, Upwork, WhatsApp, Slack, Gmail, Stripe, PayPal, bank, YouTube Studio), or empty",
   "description": "one sentence, at most 25 words: what it is and what it proves or shows",
   "who": "name of the client, reviewer, sender or payer if visible, else empty",
@@ -56,6 +58,10 @@ Rules:
 - Client Review: a rating or review on a platform. Client Message: praise, thanks or compliments in a chat,
   DM or email. Payment Proof: bank statement, payout, invoice paid, transfer receipt. Results: analytics,
   growth charts, revenue or lead numbers.
+- Website: a website, landing page or app screen (a product's UI); put the site, product or app name in
+  "platform" and the page or part in "item" (e.g. Homepage Hero, Pricing Page, Dashboard).
+  Logo: a brand, company or product logo or wordmark on its own; put the brand name in "who".
+  Screenshot: any other screen capture (chats go to Client Message when they praise or thank).
 - NEVER copy account numbers, card numbers, phone numbers, IBANs or passwords. Write [hidden] instead.
 - filename: name concrete objects, people, actions and places. Never vague words like Scene, Image,
   Photo, Picture, Stuff, Productivity, Lifestyle, Moment or Vibe. English words joined with hyphens,
@@ -370,6 +376,14 @@ def build_name(metadata, width=None, height=None):
         sections = [who or platform or "Client", item or "Message", platform if who else ""]
     elif category == "Results":
         sections = [platform or "Results", "-".join(p for p in (item, amount) if p), month]
+    elif category == "Logo":
+        sections = [who or platform or item or "Brand", "Logo"]
+    elif category == "Website":
+        site = platform or who
+        page = item or _section(metadata.get("folderx_name"), 6)
+        if site and page.lower().startswith(site.lower()):
+            page = page[len(site):].strip("-")
+        sections = [site or "Website", page or "Screen"]
     else:
         seen = _section(metadata.get("folderx_name"), 8) or item or _section(
             (metadata.get("overall_analysis") or {}).get("description"), 6)
@@ -431,4 +445,14 @@ def group_folders(assets):
             if folder and len(members) >= 3:
                 for asset_id in members:
                     result[asset_id] = folder
+    # website / app screens: same site 2+ times -> its own subfolder (Website-Screens/Vyve)
+    sites = {}
+    for asset in assets:
+        info = (json.loads(asset["ai_metadata"] or "{}").get("image") or {})
+        if info.get("category") == "Website" and (info.get("platform") or info.get("who")):
+            sites.setdefault(_section(info.get("platform") or info.get("who"), 3), []).append(asset["id"])
+    for folder, members in sites.items():
+        if folder and len(members) >= 2:
+            for asset_id in members:
+                result[asset_id] = folder
     return result

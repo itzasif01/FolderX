@@ -190,10 +190,11 @@
 
   function buildPlan(info) {
     const rename = $("optRename").checked, inside = $("optInside").checked;
-    const plan = [], pending = [];
+    const plan = [], pending = [], offline = [];
     let sorted = 0;
     state.items.forEach((item, i) => {
       const fx = info[i] || {};
+      if (!fx.ready && fx.offline) { offline.push({ item, fx }); return; }
       if (!fx.ready) { pending.push({ item, fx }); return; }
       const bin = (inside ? ["FolderX"] : []).concat(fx.category.split("/").filter(Boolean));
       const name = rename && fx.new_filename ? fx.new_filename : item.name;
@@ -206,7 +207,8 @@
     $("planChips").innerHTML =
       (plan.length || (!sorted && !pending.length) ? `<span class="chip good">${plan.length} ready to sort</span>` : "") +
       (sorted ? `<span class="chip done">${sorted} already sorted</span>` : "") +
-      (pending.length ? `<span class="chip warn">${pending.length} not analyzed</span>` : "");
+      (pending.length ? `<span class="chip warn">${pending.length} not analyzed</span>` : "") +
+      (offline.length ? `<span class="chip" title="These files aren't on this PC (Premiere shows them as offline)">${offline.length} offline</span>` : "");
     $("planList").innerHTML = plan.slice(0, 400).map((p) =>
       `<div class="li"><div class="from">${esc(p.oldName)}</div>` +
       `<div class="to"><i>→</i> ${esc(p.bin.join(" / "))}${p.name !== p.oldName ? " / <b>" + esc(p.name) + "</b>" : ""}</div></div>`).join("") +
@@ -216,11 +218,12 @@
     $("sortBtn").textContent = plan.length ? `Sort ${plan.length} clip${plan.length > 1 ? "s" : ""}` : "Sort clips";
 
     $("pendingCard").style.display = pending.length ? "block" : "none";
+    state.pendingFiles = [...new Set(pending.map((p) => p.item.path))];
+    state.offlineCount = offline.length;
     if (pending.length) {
-      const folders = [...new Set(pending.map((p) => pathLib.dirname(p.item.path)))];
-      state.pendingFolders = folders;
       $("pendingText").innerHTML = `<b>${pending.length} clip${pending.length > 1 ? "s" : ""}</b> aren't analyzed by FolderX yet, so they stay where they are.` +
-        `<div class="note" style="margin-top:3px">FolderX would analyze ${folders.length} folder${folders.length > 1 ? "s" : ""}: ${esc(folders.slice(0, 2).join(", "))}${folders.length > 2 ? " …" : ""}</div>`;
+        `<div class="note" style="margin-top:3px">FolderX will analyze only these ${state.pendingFiles.length} file${state.pendingFiles.length > 1 ? "s" : ""} from this project, nothing else in their folders.` +
+        (offline.length ? ` ${offline.length} offline file${offline.length > 1 ? "s are" : " is"} skipped (not on this PC).` : "") + `</div>`;
     }
   }
 
@@ -270,12 +273,13 @@
   }
 
   async function analyzePending() {
-    const folders = state.pendingFolders || [];
-    if (!folders.length) return;
-    const yes = await ask(`FolderX will analyze ${folders.length} folder${folders.length > 1 ? "s" : ""} (every clip inside). This can take a while. Start?`, "Analyze");
+    const files = state.pendingFiles || [];
+    if (!files.length) return;
+    const yes = await ask(`FolderX will analyze ${files.length} file${files.length > 1 ? "s" : ""} from this project. This can take a while. Start?`, "Analyze");
     if (!yes) return;
     try {
-      await api("/api/analyze", { folders });
+      const started = await api("/api/analyze", { files });
+      if (started.missing) show("sortMsg", `${started.missing} file${started.missing > 1 ? "s" : ""} not on this PC, skipped.`);
       watchJob();
     } catch (e) {
       show("sortMsg", e.message, "bad");

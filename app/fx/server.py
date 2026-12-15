@@ -111,7 +111,7 @@ def write_bridge(port):
 
 
 def _path_key(path):
-    return os.path.normcase(os.path.normpath(str(path)))
+    return os.path.normcase(os.path.normpath(media.clean_path(path)))
 
 
 def premiere_lookup(paths):
@@ -134,8 +134,9 @@ def premiere_lookup(paths):
         if row["file_size_bytes"]:
             by_size.setdefault(row["file_size_bytes"], []).append(row)
     items = []
-    for path in paths[:5000]:
-        path = str(path or "")
+    for asked in paths[:5000]:
+        asked = str(asked or "")
+        path = media.clean_path(asked)
         row = by_path.get(_path_key(path)) if path else None
         if row is None and path and os.path.isfile(path):
             try:
@@ -153,10 +154,11 @@ def premiere_lookup(paths):
         if row is not None and row["duplicate_of"] and row["duplicate_of"] in by_id:
             row = by_id[row["duplicate_of"]]      # a copy of another clip: sort it like that clip
         if row is None:
-            items.append({"path": path, "found": False, "ready": False})
+            items.append({"path": asked, "found": False, "ready": False,
+                          "offline": not (path and os.path.exists(path))})
             continue
         items.append({
-            "path": path, "found": True, "asset_id": row["id"],
+            "path": asked, "found": True, "asset_id": row["id"],
             "ready": bool(row["folder_category"] and row["new_filename"]),
             "stage": row["pipeline_stage"], "error": row["pipeline_error"],
             "category": (row["folder_category"] or "").replace("\\", "/"),
@@ -166,7 +168,8 @@ def premiere_lookup(paths):
         })
     summary = {"ready": sum(1 for i in items if i["ready"]),
                "pending": sum(1 for i in items if i["found"] and not i["ready"]),
-               "unknown": sum(1 for i in items if not i["found"])}
+               "unknown": sum(1 for i in items if not i["found"] and not i.get("offline")),
+               "offline": sum(1 for i in items if i.get("offline"))}
     return {"items": items, "summary": summary}
 
 
@@ -404,6 +407,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if path == "/api/pick-folder":
                 return self._send(200, {"path": pick_folder()})
+            if path == "/api/analyze" and body.get("files"):
+                # only these files (the Premiere panel's project files); the app's folder list stays as it is
+                settings = _settings()
+                seen, files, missing = set(), [], []
+                for f in body.get("files") or []:
+                    f = media.clean_path(f)
+                    key = _path_key(f) if f else ""
+                    if not f or key in seen:
+                        continue
+                    seen.add(key)
+                    (files if os.path.isfile(f) else missing).append(f)
+                if not files:
+                    return self._send(400, {"error": "None of these files are on this PC (all offline).", "missing": len(missing)})
+                JOB.start("analyze", pipeline.run_analysis, settings, files)
+                return self._send(200, {"ok": True, "files": len(files), "missing": len(missing)})
             if path == "/api/analyze":
                 settings = _settings()
                 folders = [f for f in (body.get("folders") or settings.get("sources") or []) if f]
