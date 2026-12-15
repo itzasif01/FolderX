@@ -247,6 +247,71 @@ def premiere_describe(path, at_seconds):
             pass
 
 
+VISUAL_TYPES = ["VISUAL POINT", "KEY POINT", "BULLETS", "BROLL", "BROLL + ANNOTATION", "BROLL + TEXT", "AI 3D",
+                "ARTICLE", "SOCIAL", "PROCESS", "LIST", "A TO B", "GRID", "CALLOUT", "LOWER THIRD", "QUESTION", "AROLL"]
+
+VISUAL_PROMPT = """This is one frame from a long-form YouTube video edit (an expert talking to camera, with graphics).
+Say which visual type is on screen, using exactly one of these names:
+
+VISUAL POINT: a title with several numbered cards or points shown together (e.g. "5 Signs of Insulin Resistance").
+KEY POINT: one big card with a single numbered point (e.g. "Sign #1 Dark Skin Patches").
+BULLETS: a slide with a title and a bullet list, usually with the speaker in a small box at the side.
+BROLL: real footage or a photo with no text on it.
+BROLL + ANNOTATION: real footage or a photo with small labels and lines pointing at things in it.
+BROLL + TEXT: real footage with one big text line over it (e.g. "COUNT CALORIES").
+AI 3D: a 3D / CGI render (organs, body, molecules, cells).
+ARTICLE: a screenshot of an article or study text with a highlight.
+SOCIAL: a screenshot of a social media post (Instagram, X, Reddit, TikTok, Facebook...).
+PROCESS: an animated step-by-step process.
+LIST: an animated list of items.
+A TO B: boxes or photos with arrows leading to one result or cause.
+GRID: several photos arranged in a grid or collage, usually with a title.
+CALLOUT: one picture or diagram on a slide with labels pointing at its parts.
+LOWER THIRD: the speaker on camera with a short text or bar near the bottom.
+QUESTION: a card with a question on it.
+AROLL: only the speaker talking to camera, no graphics.
+
+Return JSON only: {"type": "one of the names above", "label": "the main title or text on screen; if there is none, 2-6 words for what it shows"}"""
+
+
+def premiere_classify(image, texts=None):
+    """Which of the editor's visual types a timeline frame shows (local vision model)."""
+    import base64
+    image = str(image or "")
+    if not image.lower().endswith(".png") or not os.path.isfile(image):
+        raise ValueError("frame not found")
+    settings = _settings()
+    analyze.configure(settings)
+    prompt = VISUAL_PROMPT
+    texts = [str(t)[:120] for t in (texts or []) if str(t).strip()][:8]
+    if texts:
+        prompt += "\n\nText the editor typed into this graphic (use it for the label): " + " | ".join(texts)
+    data = None
+    small = Path(image).with_suffix(".small.jpg")
+    try:                                 # smaller picture = faster answer
+        subprocess.run([config.ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-i", image,
+                        "-vf", "scale='min(1280,iw)':-2", "-q:v", "4", "-y", str(small)],
+                       capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if small.is_file():
+            data = small.read_bytes()
+    except Exception:
+        data = None
+    finally:
+        try:
+            small.unlink()
+        except OSError:
+            pass
+    if data is None:
+        data = Path(image).read_bytes()
+    answer = analyze.ollama_json(settings["vision_model"], prompt, timeout=120, max_tokens=80,
+                                 images=[base64.b64encode(data).decode("ascii")]) or {}
+    kind = re.sub(r"\s+", " ", str(answer.get("type") or "")).strip().upper().replace("B-ROLL", "BROLL").replace("A-ROLL", "AROLL")
+    if kind not in VISUAL_TYPES:
+        kind = next((v for v in sorted(VISUAL_TYPES, key=len, reverse=True) if v in kind), "")
+    label = re.sub(r"\s+", " ", str(answer.get("label") or "")).strip().strip(".")
+    return {"type": kind, "label": label[:70]}
+
+
 def open_in_explorer(path):
     if sys.platform.startswith("win"):
         subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
@@ -484,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(ranges, list):
                     return self._send(400, {"error": "ranges must be a list"})
                 return self._send(200, premiere_words(ranges))
+            if path == "/api/premiere/classify":
+                return self._send(200, premiere_classify(body.get("image"), body.get("texts")))
             if path == "/api/premiere/describe":
                 return self._send(200, premiere_describe(body.get("path"), body.get("time")))
             if path == "/api/open":

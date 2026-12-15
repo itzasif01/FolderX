@@ -134,6 +134,132 @@
 
   const aiTime = (item) => Math.round(((item.inPoint || 0) + Math.max(0, (item.end - item.start)) / 2) * 10) / 10;
 
+
+  // ------------------------------------------------------------ Asif's 14 visual types ("Long form content Analysis")
+  const QUESTION = /\?\s*$/;
+  const NUMBERED = /^(sign|tip|step|point|reason|mistake|way|rule|day|week|myth|fact|habit|food|thing|secret|lesson|part)\s*#?\s*\d+\b/i;
+  const TITLE_COUNT = /^\s*(\d+|three|four|five|six|seven|eight|nine|ten)\s+[a-z]/i;
+  const AI3D = /(veo|kling|runway|sora|seedance|hailuo|luma|pika|omni|higgsfield|midjourney|cgi|3d[_ -]?render|ai[_ -]?(gen|video|3d))/i;
+  const ARTICLE = /(article|study|pubmed|journal|research|paper|highlight)/i;
+  const SOCIAL = /(instagram|insta|threads|reddit|tiktok|twitter|x\.com|facebook|linkedin|youtube[_ -]?comment|social)/i;
+
+  const cleanLabel = (s, n) => shortText(String(s || "").replace(/#\s*(\d)/g, "$1").replace(/[:：]\s*$/, "").replace(/\s*\/\s*/g, " "), n || 48);
+  const mid = (i) => (i.start + i.end) / 2;
+  const wordCount = (s) => String(s || "").trim().split(/\s+/).filter(Boolean).length;
+
+  function isAroll(item, info) {
+    if (!item || !item.media || IMAGE_EXT.test(item.media)) return false;
+    const fx = info.fx[item.media];
+    if (fx && fx.found && fx.category) return rollOf(fx.category) === "AROLL";
+    return item.trackType === "V" && item.trackIndex === 1;
+  }
+  // topmost clip on a lower video track under this item's middle
+  function under(item, items) {      // skips other text/shape layers: the picture underneath
+    const t = mid(item);
+    return items.filter((o) => o !== item && o.trackType === "V" && o.trackIndex < item.trackIndex && o.start <= t && o.end >= t && !o.disabled
+        && !["text", "shape", "adjustment"].includes(kindOf(o)))
+      .sort((a, b) => b.trackIndex - a.trackIndex)[0] || null;
+  }
+  // text/shape layers on higher tracks over this item's middle
+  function over(item, items) {
+    const t = mid(item);
+    return items.filter((o) => o !== item && o.trackType === "V" && o.trackIndex > item.trackIndex && o.start <= t && o.end >= t && !o.disabled);
+  }
+  function zoomOf(item) {
+    const z = (item.motion || []).find((m) => /^zoom/i.test(m));
+    return z ? z.toUpperCase() : "";
+  }
+
+  // returns {vtype, vlabel, rename} | {unsure: true} | null
+  function visualType(item, items, info, base) {
+    if (item.trackType !== "V") return null;
+    const kind = kindOf(item);
+    const texts = (item.text || []).filter(Boolean);
+    const all = texts.join(" ");
+    if (kind === "adjustment") {
+      const z = zoomOf(item);
+      if (!z) return null;
+      const rest = effectWords(item).filter((w) => !/^zoom/i.test(w) && w !== "Transform");
+      return { vtype: z.startsWith("ZOOM OUT") ? "ZOOM OUT" : "ZOOM IN", vlabel: rest.slice(0, 2).join(" + "), rename: true };
+    }
+    if (kind === "video" || kind === "image") {
+      const where = (item.media || "") + " " + (item.name || "");
+      if (isAroll(item, info)) return { vtype: "AROLL" };
+      if (kind === "video" && AI3D.test(where)) return { vtype: "AI 3D", vlabel: base.what, rename: true };
+      if (SOCIAL.test(where)) return { vtype: "SOCIAL", vlabel: base.what, rename: true };
+      if (ARTICLE.test(where)) return { vtype: "ARTICLE", vlabel: base.what, rename: true };
+      const tops = over(item, items).filter((o) => ["text", "shape"].includes(kindOf(o)));
+      const labels = tops.reduce((n, o) => n + Math.max(1, (o.text || []).length), 0);
+      if (labels >= 2) return { vtype: kind === "image" ? "CALLOUT" : "BROLL + ANNOTATION" };
+      if (labels === 1) return { vtype: "BROLL + TEXT" };
+      return { vtype: "BROLL" };
+    }
+    if (kind === "text" || kind === "shape") {
+      if (texts.some((x) => QUESTION.test(x))) return { vtype: "QUESTION", vlabel: cleanLabel(texts.find((x) => QUESTION.test(x)), 60), rename: true };
+      if (texts.length <= 3 && texts.some((x) => NUMBERED.test(x))) return { vtype: "KEY POINT", vlabel: cleanLabel(texts.join(" ")), rename: true };
+      const below = under(item, items);
+      if (below && ["video", "image"].includes(kindOf(below)) && !isAroll(below, info)) {
+        const layers = over(below, items).filter((o) => kindOf(o) === "text");
+        const annotation = texts.length >= 2 || item.shapes > 0 || layers.length >= 2;
+        if (annotation) {
+          const labels = [].concat(...layers.map((o) => o.text || [])).filter(Boolean);
+          const what = labels.length >= 2 ? labels.slice(0, 3).join(", ") + (labels.length > 3 ? ` +${labels.length - 3}` : "") : texts.join(" / ");
+          return { vtype: kindOf(below) === "image" ? "CALLOUT" : "BROLL + ANNOTATION", vlabel: cleanLabel(what, 44), rename: true };
+        }
+        return { vtype: "BROLL + TEXT", vlabel: texts.length ? `"${cleanLabel(all, 40)}"` : "", rename: true };
+      }
+      if (below && isAroll(below, info) && texts.length && texts.length <= 2 && wordCount(all) <= 7)
+        return { vtype: "LOWER THIRD", vlabel: cleanLabel(all, 48), rename: true };
+      return { unsure: true };
+    }
+    if (kind === "nest") {
+      const inner = (item.nested && item.nested.items) || [];
+      const itexts = [].concat(...inner.map((i) => i.text || [])).filter(Boolean);
+      const media = inner.filter((i) => ["video", "image"].includes(kindOf(i)));
+      // the speaker in a small box = the same footage as the main A-roll (or footage FolderX calls A-roll)
+      const arollMedia = new Set(items.filter((i) => isAroll(i, info)).map((i) => i.media));
+      const speaker = (i) => arollMedia.has(i.media) || (info.fx[i.media] && info.fx[i.media].found && rollOf(info.fx[i.media].category) === "AROLL");
+      const images = media.filter((i) => !speaker(i));
+      const pip = media.some(speaker);
+      const title = itexts.find((x) => /[:：]\s*$/.test(x)) || itexts.find((x) => TITLE_COUNT.test(x)) || itexts[0] || "";
+      const numbered = itexts.filter((x) => NUMBERED.test(x)).length;
+      if (itexts.length && itexts.length <= 3 && itexts.some((x) => QUESTION.test(x)))
+        return { vtype: "QUESTION", vlabel: cleanLabel(itexts.find((x) => QUESTION.test(x)), 60), rename: true };
+      if (numbered >= 2 || (TITLE_COUNT.test(title) && itexts.length >= 4 && !images.length))
+        return { vtype: "VISUAL POINT", vlabel: cleanLabel(title), rename: true };
+      if (numbered === 1 && itexts.length <= 3 && !images.length) return { vtype: "KEY POINT", vlabel: cleanLabel(itexts.join(" ")), rename: true };
+      if (pip && itexts.length >= 3) return { vtype: "BULLETS", vlabel: cleanLabel(title), rename: true };
+      if (images.length >= 2 && images.length <= 4 && /(cause|same|lead|result|because|→|->|turns into|becomes)/i.test(itexts.join(" ")))
+        return { vtype: "A TO B", vlabel: cleanLabel(title), rename: true };
+      if (images.length >= 3) return { vtype: "GRID", vlabel: cleanLabel(title, 40) + ` (${images.length} images)`, rename: true };
+      if (images.length === 1 && itexts.length >= 3) return { vtype: "CALLOUT", vlabel: cleanLabel(title), rename: true };
+      if (images.length === 1 && itexts.length === 1) return { vtype: kindOf(images[0]) === "image" ? "CALLOUT" : "BROLL + TEXT", vlabel: `"${cleanLabel(itexts[0], 40)}"`, rename: true };
+      return { unsure: true, hint: title };
+    }
+    return null;
+  }
+
+  // AI fallback: one frame of what's on screen -> one of the visual types
+  async function classifyByFrame(item, k) {
+    const dir = pathLib.join(P.dataDir(), "frames");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = pathLib.join(dir, `frame_${Date.now()}_${k}.png`);
+    await host("exportFrame", { time: mid(item), path: file.replace(/\\/g, "/") });
+    let found = "";
+    for (let w = 0; w < 60 && !found; w++) {
+      for (const f of [file, file + ".png"]) if (fs.existsSync(f) && fs.statSync(f).size > 0) found = f;
+      if (!found) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!found) throw new Error("Premiere didn't save the frame");
+    await new Promise((r) => setTimeout(r, 150));     // let Premiere finish writing
+    try {
+      const texts = (item.text || []).concat(...(((item.nested && item.nested.items) || []).map((i) => i.text || [])));
+      return await api("/api/premiere/classify", { image: found, texts });
+    } finally {
+      try { fs.unlinkSync(found); } catch (e) {}
+    }
+  }
+
   // ------------------------------------------------------------ spoken words under each item
   function speechRanges(items, fxByPath) {
     // speech sources: audio clips (and their video) that FolderX transcribed
@@ -199,6 +325,37 @@
         const spoken = (words[k] || "").trim();
         return { item, ...n, spoken, generic: isGeneric(item), fx: fx[item.media] };
       });
+      // your visual types (rules first; the AI looks at a frame only when the rules aren't sure)
+      rows.forEach((r) => {
+        const v = visualType(r.item, items, info, r);
+        if (!v) return;
+        if (v.unsure) { r.unsure = true; r.hint = v.hint; return; }
+        r.visualType = v.vtype;
+        if (v.rename) r.typed = { vtype: v.vtype, vlabel: v.vlabel };
+      });
+      if ($("optAI").checked) {
+        const unsure = rows.filter((r) => r.unsure).slice(0, 40);
+        for (let k = 0; k < unsure.length; k++) {
+          $("readProgress").textContent = `Looking at graphic ${k + 1} of ${unsure.length} (${P.time(unsure[k].item.start)})…`;
+          try {
+            const c = await classifyByFrame(unsure[k].item, k);
+            if (c.type) {
+              const ownText = (unsure[k].item.text || []).join(" ") || unsure[k].hint || "";
+              unsure[k].visualType = c.type;
+              unsure[k].typed = { vtype: c.type, vlabel: cleanLabel(ownText || c.label, 48) };
+              unsure[k].unsure = false;
+            }
+          } catch (e) { $("readProgress").textContent = "Frame check skipped: " + e.message; break; }
+        }
+        $("readProgress").textContent = "";
+      }
+      rows.forEach((r) => {
+        if (!r.typed) return;
+        r.name = r.typed.vtype + (r.typed.vlabel ? " - " + r.typed.vlabel : "");
+        r.what = r.typed.vlabel || r.what;
+        r.unknown = false;
+      });
+
       const videoByKey = {};
       rows.forEach((r) => { if (r.item.trackType === "V" && r.item.media) videoByKey[r.item.media + "@" + r.item.startTicks] = r; });
       rows.forEach((r) => {
@@ -262,7 +419,7 @@
       const entry = {
         track: it.track, start: timecode(it.start, read.fps), end: timecode(it.end, read.fps),
         start_seconds: +it.start.toFixed(3), end_seconds: +it.end.toFixed(3),
-        name: finalName, suggested_name: r.name, kind: r.kind, what: r.what,
+        name: finalName, suggested_name: r.name, kind: r.kind, visual_type: r.visualType || undefined, what: r.what,
       };
       if (finalName !== it.name || r.change) entry.original_name = it.name;
       if (it.media) { entry.source = it.media; entry.source_in = +it.inPoint.toFixed(3); entry.source_out = +it.outPoint.toFixed(3); }
@@ -277,7 +434,9 @@
     });
     const data = {
       about: "Timeline map made by the FolderX panel in Premiere Pro. One entry per item on the timeline: what it is, " +
-             "where it sits, its text/effects, and the words spoken under it (from FolderX transcripts).",
+             "where it sits, its text/effects, and the words spoken under it (from FolderX transcripts). " +
+             "visual_type uses the editor's visual types: VISUAL POINT, KEY POINT, BULLETS, BROLL, BROLL + ANNOTATION, " +
+             "BROLL + TEXT, AI 3D, ARTICLE, SOCIAL, PROCESS, LIST, A TO B, GRID, CALLOUT, LOWER THIRD, QUESTION, ZOOM IN/OUT, AROLL.",
       project: read.project, sequence: read.sequence, fps: read.fps ? +read.fps.toFixed(3) : null,
       duration: timecode(read.end, read.fps), made_at: new Date().toISOString(), items,
     };

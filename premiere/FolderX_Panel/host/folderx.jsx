@@ -153,6 +153,17 @@ var FX = (function () {
         return s;
     }
     function timeVarying(prop) { try { return prop.isTimeVarying(); } catch (e) { return false; } }
+    function zoomWord(prop) {           // keyframed scale: in or out?
+        try {
+            var keys = prop.getKeys();
+            if (keys && keys.length >= 2) {
+                var a = Number(prop.getValueAtKey(keys[0])), b = Number(prop.getValueAtKey(keys[keys.length - 1]));
+                if (b > a) return 'Zoom in';
+                if (b < a) return 'Zoom out';
+            }
+        } catch (e) {}
+        return 'Zoom';
+    }
     function readComponents(clip, info) {
         var comps;
         try { comps = clip.components; } catch (e) { return; }
@@ -169,7 +180,7 @@ var FX = (function () {
                     var prop = comp.properties[p], pn = prop.displayName;
                     if (!timeVarying(prop)) continue;
                     if (pn === 'Position') info.motion.push('Move');
-                    else if (pn === 'Scale' || pn === 'Scale Width') info.motion.push('Zoom');
+                    else if (pn === 'Scale' || pn === 'Scale Width') info.motion.push(zoomWord(prop));
                     else if (pn === 'Rotation') info.motion.push('Rotate');
                 }
                 continue;
@@ -183,9 +194,10 @@ var FX = (function () {
                 for (var r = 0; r < comp.properties.numItems; r++) if (timeVarying(comp.properties[r])) info.motion.push('Speed ramp');
                 continue;
             }
-            // text inside MOGRTs and older graphics
+            // text inside MOGRTs and older graphics; keyframed scale in effects (Transform) = a zoom
             for (var k = 0; k < comp.properties.numItems; k++) {
                 var pr = comp.properties[k];
+                if (pr && (pr.displayName === 'Scale' || pr.displayName === 'Uniform Scale') && timeVarying(pr)) info.motion.push(zoomWord(pr));
                 if (pr && pr.displayName === 'Source Text') {
                     var txt = '';
                     try { txt = textFromValue(pr.getValue()); } catch (e2) {}
@@ -414,6 +426,22 @@ var FX = (function () {
                     try { clip.name = it.name; done++; } catch (e1) { errors.push(it.name + ': ' + e1); }
                 }
                 return ok({ done: done, errors: errors });
+            } catch (e) { return fail(e); }
+        },
+
+        /* save what's on screen at one moment of the active sequence as a PNG (for the AI) */
+        exportFrame: function (argsJson) {
+            try {
+                var a = parse(argsJson), seq = project().activeSequence;
+                if (!seq) return fail('Open the sequence first.');
+                app.enableQE();
+                var qs = qe.project.getActiveSequence();
+                var t = new Time();
+                t.seconds = a.time;
+                var settings = seq.getSettings();
+                var tc = t.getFormatted(settings.videoFrameRate, settings.videoDisplayFormat);
+                qs.exportFramePNG(tc, a.path);
+                return ok({ timecode: tc });
             } catch (e) { return fail(e); }
         },
 
