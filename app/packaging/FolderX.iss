@@ -34,6 +34,16 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\..\dist\FolderX\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; FolderX panel for Premiere Pro (Window > Extensions > FolderX)
+Source: "..\..\premiere\FolderX_Panel\*"; DestDir: "{userappdata}\Adobe\CEP\extensions\FolderX"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[Registry]
+; lets Premiere load the panel (same setting CleanCut / PlaceX use); left in place on uninstall
+Root: HKCU; Subkey: "Software\Adobe\CSXS.9"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"
+Root: HKCU; Subkey: "Software\Adobe\CSXS.10"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"
+Root: HKCU; Subkey: "Software\Adobe\CSXS.11"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"
+Root: HKCU; Subkey: "Software\Adobe\CSXS.12"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"
+Root: HKCU; Subkey: "Software\Adobe\CSXS.13"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"
 
 [Icons]
 Name: "{group}\FolderX"; Filename: "{app}\FolderX.exe"

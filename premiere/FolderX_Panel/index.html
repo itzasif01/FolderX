@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FolderX</title>
+<style>
+  :root {
+    --bg: #232323; --card: #2c2c2c; --card2: #333; --line: #3c3c3c; --text: #e6e6e6; --dim: #9a9a9a;
+    --accent: #f26b1d; --accent2: #ff8a45; --good: #3fb871; --warn: #e3a33a; --bad: #e5534b; --blue: #5aa2ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 12px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif;
+         display: flex; flex-direction: column; overflow: hidden; user-select: none; }
+  button, input, select { font: inherit; color: inherit; }
+  header { display: flex; align-items: center; gap: 8px; padding: 9px 10px 7px; }
+  .logo { font-weight: 700; font-size: 14px; letter-spacing: .2px; }
+  .logo b { color: var(--accent); }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 11px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); flex: none; }
+  .dot.on { background: var(--good); }
+  .dot.busy { background: var(--warn); }
+  .tabs { display: flex; gap: 2px; margin: 0 10px; background: #1b1b1b; border-radius: 7px; padding: 2px; }
+  .tab { flex: 1; text-align: center; padding: 5px 0; border-radius: 5px; cursor: pointer; color: var(--dim); border: 0; background: none; }
+  .tab.on { background: var(--card2); color: var(--text); font-weight: 600; }
+  main { flex: 1; overflow: auto; padding: 8px 10px 10px; }
+  .page { display: none; flex-direction: column; gap: 8px; }
+  .page.on { display: flex; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+  .opts label { display: flex; align-items: center; gap: 7px; padding: 2px 0; cursor: pointer; }
+  .opts input { accent-color: var(--accent); margin: 0; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .btn { border: 1px solid var(--line); background: var(--card2); border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: #555; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: var(--accent2); }
+  .btn.wide { flex: 1; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .link { color: var(--dim); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; font-size: 11px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { border-radius: 20px; padding: 2px 8px; font-size: 11px; background: #3a3a3a; color: var(--dim); }
+  .chip.good { background: rgba(63,184,113,.15); color: var(--good); }
+  .chip.warn { background: rgba(227,163,58,.15); color: var(--warn); }
+  .chip.done { background: rgba(90,162,255,.13); color: var(--blue); }
+  .list { max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 1px; margin-top: 7px; }
+  .li { padding: 5px 2px; border-top: 1px solid var(--line); font-size: 11px; }
+  .li:first-child { border-top: 0; }
+  .li .from { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .li .to { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .li .to i { color: var(--accent); font-style: normal; }
+  .note { color: var(--dim); font-size: 11px; }
+  .msg { font-size: 11px; padding: 6px 8px; border-radius: 6px; background: #2a2a2a; border: 1px solid var(--line); display: none; }
+  .msg.on { display: block; }
+  .msg.bad { color: #ffb4ae; border-color: #6b302c; background: #3a2524; }
+  .msg.good { color: #b6f0cd; border-color: #2c5b40; background: #213127; }
+  .bar { height: 4px; background: #1b1b1b; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .search { display: flex; gap: 6px; }
+  .search input { flex: 1; min-width: 0; background: #1b1b1b; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; outline: none; }
+  .search input:focus { border-color: var(--accent); }
+  select { background: #1b1b1b; border: 1px solid var(--line); border-radius: 6px; padding: 5px 4px; }
+  .result { display: flex; gap: 8px; padding: 6px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }
+  .result:hover { background: var(--card2); border-color: var(--line); }
+  .thumb { width: 84px; height: 48px; border-radius: 5px; background: #1b1b1b center/cover no-repeat; flex: none;
+           display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 10px; }
+  .rinfo { min-width: 0; flex: 1; }
+  .rname { font-weight: 600; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rmeta { color: var(--dim); font-size: 10.5px; margin: 1px 0 2px; }
+  .rmeta .k { color: var(--blue); }
+  .rmeta .k.seen { color: var(--good); }
+  .rtext { font-size: 11px; color: #c9c9c9; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .offline { text-align: center; padding: 22px 10px; }
+  .offline p { color: var(--dim); margin: 6px 0 12px; }
+  .ask { background: #2a2a2a; border: 1px solid #555; border-radius: 8px; padding: 9px 10px; display: none; }
+  .ask.on { display: block; }
+  .ask p { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><b>X</b> Folder<b>X</b></div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Looking for FolderX…</span></div>
+</header>
+
+<div class="tabs">
+  <button class="tab on" data-page="sortPage">Sort project</button>
+  <button class="tab" data-page="searchPage">Search footage</button>
+</div>
+
+<main>
+  <div class="card offline" id="offline" style="display:none">
+    <div style="font-weight:600">FolderX isn't running</div>
+    <p>The panel uses the FolderX app on this PC for its AI. Start it and keep it open in the background.</p>
+    <button class="btn primary" id="startBtn">Start FolderX</button>
+    <div class="note" id="startNote" style="margin-top:8px"></div>
+  </div>
+
+  <!-- ------------------------------------------------ Sort -->
+  <section class="page on" id="sortPage">
+    <div class="card opts">
+      <label><input type="checkbox" id="optRename" checked> Rename clips to FolderX names</label>
+      <label><input type="checkbox" id="optInside" checked> Put the sorted bins inside a “FolderX” bin</label>
+      <label><input type="checkbox" id="optSelected"> Only the clips I selected in the Project panel</label>
+      <div class="note" style="margin-top:4px">Only the Project panel changes. Files on your drive stay exactly as they are.</div>
+    </div>
+
+    <button class="btn wide" id="checkBtn">Check project</button>
+
+    <div class="card" id="planCard" style="display:none">
+      <div class="chips" id="planChips"></div>
+      <div class="list" id="planList"></div>
+    </div>
+
+    <div class="ask" id="askBox">
+      <p id="askText"></p>
+      <div class="row"><button class="btn primary" id="askYes">Yes</button><button class="btn" id="askNo">Cancel</button></div>
+    </div>
+
+    <div class="row">
+      <button class="btn primary wide" id="sortBtn" disabled>Sort clips</button>
+      <button class="btn" id="undoBtn" disabled title="Put the clips back in their old bins with their old names">Undo last sort</button>
+    </div>
+
+    <div class="card" id="pendingCard" style="display:none">
+      <div id="pendingText"></div>
+      <div class="row" style="margin-top:7px">
+        <button class="btn" id="analyzeBtn">Analyze them in FolderX</button>
+        <button class="link" id="stopBtn" style="display:none">Stop</button>
+      </div>
+      <div class="bar" id="jobBar" style="display:none"><div id="jobFill"></div></div>
+      <div class="note" id="jobText" style="margin-top:4px"></div>
+    </div>
+
+    <div class="msg" id="sortMsg"></div>
+    <div class="row"><button class="link" id="importBtn">Import a folder FolderX organized…</button></div>
+  </section>
+
+  <!-- ------------------------------------------------ Search -->
+  <section class="page" id="searchPage">
+    <div class="search">
+      <input id="query" placeholder="e.g. founder talking about pricing" spellcheck="false">
+      <select id="kind" title="What to search">
+        <option value="all">Both</option>
+        <option value="visual">Picture</option>
+        <option value="speech">Speech</option>
+      </select>
+      <button class="btn primary" id="searchBtn">Go</button>
+    </div>
+    <label class="note" style="display:flex;gap:6px;align-items:center;cursor:pointer">
+      <input type="checkbox" id="optInOut" checked style="accent-color:var(--accent);margin:0"> Set in/out on the matching moment
+    </label>
+    <div class="msg" id="searchMsg"></div>
+    <div id="results"></div>
+  </section>
+</main>
+
+<script src="js/main.js"></script>
+</body>
+</html>

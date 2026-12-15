@@ -13,6 +13,8 @@ library searchable. Everything runs on your own PC: no uploads, no subscriptions
 - **Organize safely:** Link mode adds the sorted folders without moving or copying your
   originals; Move mode sorts in place. Everything can be undone.
 - **Search:** "a dog barking indoors", "client says we doubled their leads".
+- **Premiere Pro panel:** sort the clips already in a project into FolderX bins with clean
+  names, and search your footage without leaving Premiere (see below).
 
 ## Install (Windows 10/11)
 
@@ -24,6 +26,20 @@ library searchable. Everything runs on your own PC: no uploads, no subscriptions
 New versions show an **Update** button in the app.
 
 Recommended: an NVIDIA graphics card with 8 GB or more. It works on the CPU too, more slowly.
+
+## Premiere Pro panel
+
+The installer also adds a **FolderX** panel to Premiere Pro (Window > Extensions > FolderX).
+Keep the FolderX app open in the background; the panel uses it for the AI.
+
+- **Sort project:** reads the clips in your project, makes bins like `FolderX / A-Roll / Pricing`,
+  moves the clips in and renames them to their FolderX names. Only the Project panel changes:
+  files on your drive stay where they are. **Undo last sort** puts everything back.
+  Clips FolderX hasn't analyzed yet stay put, with a button to analyze their folders.
+- **Search footage:** type what you need; click a result to open it in the Source Monitor
+  with in/out set on the matching moment (imported into the project if it isn't there yet).
+
+Without the installer: run `premiere\Install_Premiere_Panel.bat`, then restart Premiere.
 
 ## Develop
 
@@ -58,6 +74,7 @@ a secret `RELEASES_TOKEN` that can write to it.
 
 ```
 app/            the FolderX app (fx/ modules, ui/, packaging/)
+premiere/       FolderX panel for Premiere Pro (CEP) and its installer script
 src/            core analysis modules reused by the app
 .github/        release build
 ```

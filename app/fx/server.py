@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import analyze, config, db, organize, pipeline, search, setup, update
+from . import analyze, config, db, media, organize, pipeline, search, setup, update
 
 UI_DIR = config.APP_DIR / "ui"
 TOKEN = secrets.token_urlsafe(24)
@@ -72,6 +72,102 @@ def suggest_organize_root(sources):
         return ""
     first = os.path.abspath(sources[0]).rstrip("\\/")
     return first + " - Organized"     # next to the footage folder, same drive
+
+
+# ------------------------------------------------------------ Premiere panel bridge
+# The FolderX panel inside Premiere Pro reads this small file to find the running app
+# (port + this run's token) and, when FolderX is closed, how to start it.
+
+def bridge_file():
+    if sys.platform.startswith("win"):
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "FolderX"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support" / "FolderX"
+    else:
+        base = Path.home() / ".folderx"
+    return base / "bridge.json"
+
+
+def _launch_command():
+    if config.FROZEN:
+        return [sys.executable]
+    exe = Path(sys.executable)
+    quiet = exe.with_name("pythonw.exe")            # no black window
+    return [str(quiet if quiet.exists() else exe), str(config.APP_DIR / "folderx_app.py")]
+
+
+def write_bridge(port):
+    try:
+        from .version import VERSION
+        target = bridge_file()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        data = {"port": port, "token": TOKEN, "pid": os.getpid(), "version": VERSION,
+                "launch": _launch_command(), "workspace": str(config.WORKSPACE)}
+        temp = target.with_suffix(".tmp")
+        temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(temp, target)
+    except Exception:
+        pass        # the panel just shows "FolderX is not running"
+
+
+def _path_key(path):
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def premiere_lookup(paths):
+    """What FolderX knows about each file in a Premiere project (matched by path, or by
+    being the same file under another name, e.g. an organized hard link)."""
+    conn, _ = _conn()
+    try:
+        rows = conn.execute(
+            """SELECT id, original_path, organized_path, filename, new_filename, folder_category,
+                      pipeline_stage, pipeline_error, ai_description, duration_seconds, media_kind,
+                      duplicate_of, file_size_bytes FROM assets""").fetchall()
+    finally:
+        conn.close()
+    by_id, by_path, by_size = {}, {}, {}
+    for row in rows:
+        by_id[row["id"]] = row
+        for value in (row["original_path"], row["organized_path"]):
+            if value:
+                by_path.setdefault(_path_key(value), row)
+        if row["file_size_bytes"]:
+            by_size.setdefault(row["file_size_bytes"], []).append(row)
+    items = []
+    for path in paths[:5000]:
+        path = str(path or "")
+        row = by_path.get(_path_key(path)) if path else None
+        if row is None and path and os.path.isfile(path):
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = None
+            for candidate in by_size.get(size, []):
+                current = media.current_path(candidate)
+                try:
+                    if current and os.path.samefile(current, path):
+                        row = candidate
+                        break
+                except OSError:
+                    continue
+        if row is not None and row["duplicate_of"] and row["duplicate_of"] in by_id:
+            row = by_id[row["duplicate_of"]]      # a copy of another clip: sort it like that clip
+        if row is None:
+            items.append({"path": path, "found": False, "ready": False})
+            continue
+        items.append({
+            "path": path, "found": True, "asset_id": row["id"],
+            "ready": bool(row["folder_category"] and row["new_filename"]),
+            "stage": row["pipeline_stage"], "error": row["pipeline_error"],
+            "category": (row["folder_category"] or "").replace("\\", "/"),
+            "new_filename": row["new_filename"], "filename": row["filename"],
+            "description": row["ai_description"], "duration": row["duration_seconds"],
+            "kind": row["media_kind"],
+        })
+    summary = {"ready": sum(1 for i in items if i["ready"]),
+               "pending": sum(1 for i in items if i["found"] and not i["ready"]),
+               "unknown": sum(1 for i in items if not i["found"])}
+    return {"items": items, "summary": summary}
 
 
 def open_in_explorer(path):
@@ -286,6 +382,11 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
                 return self._send(200, result)
+            if path == "/api/premiere/lookup":
+                paths = body.get("paths") or []
+                if not isinstance(paths, list):
+                    return self._send(400, {"error": "paths must be a list"})
+                return self._send(200, premiere_lookup(paths))
             if path == "/api/open":
                 target = body.get("path") or ""
                 conn, _ = _conn()
@@ -319,7 +420,9 @@ class QuietServer(ThreadingHTTPServer):
 
 
 def make_server(host="127.0.0.1", port=8770):
-    return QuietServer((host, port), Handler)
+    httpd = QuietServer((host, port), Handler)
+    write_bridge(port)
+    return httpd
 
 
 def serve(host="127.0.0.1", port=8770, open_browser=True):
@@ -333,6 +436,7 @@ def serve(host="127.0.0.1", port=8770, open_browser=True):
         print('  Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*folderx_app.py*" '
               '-or $_.CommandLine -like "*whisper_helper.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }')
         return
+    write_bridge(port)
     print(f"FolderX is running at {url}  (close this window or press Ctrl+C to quit)")
     print(f"Database: {_settings()['db_path']}")
     if open_browser:
