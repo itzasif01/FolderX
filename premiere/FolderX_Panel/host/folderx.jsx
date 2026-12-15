@@ -113,6 +113,134 @@ var FX = (function () {
         return bin;
     }
 
+
+    // ------------------------------------------------------------ timeline (Name timeline tab)
+    var TICKS = 254016000000;
+    var SKIP_COMPONENTS = { 'Time Remapping': 1, 'Volume': 1, 'Channel Volume': 1, 'Panner': 1, 'Vector Motion': 1,
+                            'Audio Clip Mixer': 1, 'Graphic Parameters': 1 };
+    function secs(t) { try { return t.seconds; } catch (e) { return 0; } }
+    function textFromValue(v) {
+        var s = String(v || '');
+        var m = s.match(/"textEditValue"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+        if (m) { try { return eval('"' + m[1] + '"'); } catch (e) { return m[1]; } }
+        if (s.charAt(0) === '{' || s.length > 200) return '';
+        return s;
+    }
+    function timeVarying(prop) { try { return prop.isTimeVarying(); } catch (e) { return false; } }
+    function readComponents(clip, info) {
+        var comps;
+        try { comps = clip.components; } catch (e) { return; }
+        if (!comps) return;
+        for (var i = 0; i < comps.numItems; i++) {
+            var comp = comps[i];
+            if (!comp) continue;
+            var dn = String(comp.displayName || ''), mn = String(comp.matchName || '');
+            var tm = dn.match(/^Text \((.*)\)$/);
+            if (tm) { info.text.push(tm[1]); continue; }
+            if (/^Shape \(/.test(dn)) { info.shapes++; continue; }
+            if (dn === 'Motion' || mn === 'AE.ADBE Motion') {
+                for (var p = 0; p < comp.properties.numItems; p++) {
+                    var prop = comp.properties[p], pn = prop.displayName;
+                    if (!timeVarying(prop)) continue;
+                    if (pn === 'Position') info.motion.push('Move');
+                    else if (pn === 'Scale' || pn === 'Scale Width') info.motion.push('Zoom');
+                    else if (pn === 'Rotation') info.motion.push('Rotate');
+                }
+                continue;
+            }
+            if (dn === 'Opacity' || mn === 'AE.ADBE Opacity') {
+                for (var q = 0; q < comp.properties.numItems; q++)
+                    if (comp.properties[q].displayName === 'Opacity' && timeVarying(comp.properties[q])) info.motion.push('Fade');
+                continue;
+            }
+            if (dn === 'Time Remapping') {
+                for (var r = 0; r < comp.properties.numItems; r++) if (timeVarying(comp.properties[r])) info.motion.push('Speed ramp');
+                continue;
+            }
+            // text inside MOGRTs and older graphics
+            for (var k = 0; k < comp.properties.numItems; k++) {
+                var pr = comp.properties[k];
+                if (pr && pr.displayName === 'Source Text') {
+                    var txt = '';
+                    try { txt = textFromValue(pr.getValue()); } catch (e2) {}
+                    if (txt) info.text.push(txt);
+                }
+            }
+            if (SKIP_COMPONENTS[dn]) continue;
+            info.effects.push(dn);
+        }
+        try {
+            if (clip.isMGT && clip.isMGT()) {
+                info.isMGT = true;
+                var mgt = clip.getMGTComponent();
+                if (mgt) for (var m = 0; m < mgt.properties.numItems; m++) {
+                    var mp = mgt.properties[m], val = '';
+                    try { val = textFromValue(mp.getValue()); } catch (e3) {}
+                    if (val && typeof val === 'string' && /[A-Za-z]/.test(val) && val.length < 200) info.text.push(val);
+                }
+            }
+        } catch (e4) {}
+    }
+    function findSequence(projectItem) {
+        var seqs = app.project.sequences;
+        for (var i = 0; i < seqs.numSequences; i++) {
+            try { if (seqs[i].projectItem.nodeId === projectItem.nodeId) return seqs[i]; } catch (e) {}
+        }
+        return null;
+    }
+    function clipInfo(clip, kind, trackIndex, deep) {
+        var info = { nodeId: '', track: kind + trackIndex, trackType: kind, trackIndex: trackIndex, name: '',
+                     start: secs(clip.start), end: secs(clip.end), inPoint: secs(clip.inPoint), outPoint: secs(clip.outPoint),
+                     startTicks: '', media: '', projectName: '', isSequence: false, isAdjustment: false, isMGT: false,
+                     text: [], effects: [], motion: [], shapes: 0, disabled: false };
+        try { info.nodeId = clip.nodeId || ''; } catch (e) {}
+        try { info.name = clip.name; } catch (e) {}
+        try { info.startTicks = String(clip.start.ticks); } catch (e) {}
+        try { info.disabled = !!clip.disabled; } catch (e) {}
+        var pi = null;
+        try { pi = clip.projectItem; } catch (e) {}
+        if (pi) {
+            try { info.projectName = pi.name; } catch (e) {}
+            try { info.media = pi.getMediaPath() || ''; } catch (e) {}
+            try { info.isSequence = !!pi.isSequence(); } catch (e) {}
+            try { if (pi.isAdjustmentLayer) info.isAdjustment = !!pi.isAdjustmentLayer(); } catch (e) {}
+        }
+        if (kind === 'V') readComponents(clip, info);
+        if (info.isSequence && deep && pi) {
+            var seq = findSequence(pi);
+            if (seq) {
+                var inner = [];
+                scanTracks(seq.videoTracks, 'V', inner, false);
+                var audio = 0;
+                try { for (var a = 0; a < seq.audioTracks.numTracks; a++) audio += seq.audioTracks[a].clips.numItems; } catch (e) {}
+                info.nested = { name: seq.name, items: inner.slice(0, 40), audioClips: audio };
+            }
+        }
+        return info;
+    }
+    function scanTracks(tracks, kind, out, deep) {
+        for (var t = 0; t < tracks.numTracks; t++) {
+            var track = tracks[t];
+            for (var c = 0; c < track.clips.numItems; c++) {
+                var clip = track.clips[c];
+                if (clip) out.push(clipInfo(clip, kind, t + 1, deep));
+            }
+        }
+    }
+    function findClip(seq, it) {
+        var tracks = it.trackType === 'A' ? seq.audioTracks : seq.videoTracks;
+        var track = tracks[it.trackIndex - 1];
+        if (!track) return null;
+        var byTime = null;
+        for (var c = 0; c < track.clips.numItems; c++) {
+            var clip = track.clips[c];
+            if (!clip) continue;
+            try { if (it.nodeId && clip.nodeId === it.nodeId) return clip; } catch (e) {}
+            try { if (String(clip.start.ticks) === it.startTicks) byTime = clip; } catch (e) {}
+        }
+        return byTime;
+    }
+
     // ------------------------------------------------------------ public
     return {
         ping: function () {
@@ -203,6 +331,38 @@ var FX = (function () {
                 }
                 app.sourceMonitor.openProjectItem(item);
                 return ok({ imported: imported, name: item.name });
+            } catch (e) { return fail(e); }
+        },
+
+        readTimeline: function () {
+            try {
+                var seq = project().activeSequence;
+                if (!seq) return fail('Open a sequence in the timeline first.');
+                var fps = 0;
+                try { fps = TICKS / Number(seq.timebase); } catch (e) {}
+                var items = [];
+                scanTracks(seq.videoTracks, 'V', items, true);
+                scanTracks(seq.audioTracks, 'A', items, true);
+                var end = 0;
+                try { end = Number(seq.end) / TICKS; } catch (e) {}
+                return ok({ sequence: seq.name, sequenceId: seq.sequenceID, fps: fps, end: end, items: items,
+                            project: app.project.name, projectPath: app.project.path });
+            } catch (e) { return fail(e); }
+        },
+
+        /* list: [{nodeId, trackType, trackIndex, startTicks, name}] */
+        renameItems: function (argsJson) {
+            try {
+                var a = parse(argsJson), seq = project().activeSequence;
+                if (!seq) return fail('Open the sequence first.');
+                if (a.sequenceId && seq.sequenceID !== a.sequenceId) return fail('Switch back to the sequence "' + a.sequenceName + '" first.');
+                var done = 0, errors = [];
+                for (var i = 0; i < a.items.length; i++) {
+                    var it = a.items[i], clip = findClip(seq, it);
+                    if (!clip) { errors.push('Not found: ' + it.name); continue; }
+                    try { clip.name = it.name; done++; } catch (e1) { errors.push(it.name + ': ' + e1); }
+                }
+                return ok({ done: done, errors: errors });
             } catch (e) { return fail(e); }
         },
 

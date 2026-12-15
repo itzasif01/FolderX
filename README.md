@@ -38,6 +38,11 @@ Keep the FolderX app open in the background; the panel uses it for the AI.
   Clips FolderX hasn't analyzed yet stay put, with a button to analyze their folders.
 - **Search footage:** type what you need; click a result to open it in the Source Monitor
   with in/out set on the matching moment (imported into the project if it isn't there yet).
+- **Name timeline:** gives unnamed items on the active timeline a short general name for what
+  they do (`ADJ - Blur + Zoom`, `TEXT - "Book a call today"`, `NEST - Text slide "Leads doubled"`,
+  `BROLL - Laptop typing`), and saves `<project> - <sequence> - timeline map.json` next to the
+  project: every item with its time, text, effects and the words spoken under it, for other AIs.
+  Clips FolderX hasn't analyzed are labelled by the local vision model from one frame. Undo included.
 
 Without the installer: run `premiere\Install_Premiere_Panel.bat`, then restart Premiere.
 

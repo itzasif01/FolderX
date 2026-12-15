@@ -392,6 +392,8 @@
   $("query").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
   ["optRename", "optInside"].forEach((id) => $(id).addEventListener("change", () => { if (state.items.length) checkProject(); }));
 
+  window.FX_PANEL = { state, api, host, ask, show, busy, esc, time, dataDir, pathLib, fs };
+
   connect().then(async () => {
     try { const p = await host("ping"); state.project = p.project; state.projectPath = p.path; } catch (e) {}
     refreshUndo();

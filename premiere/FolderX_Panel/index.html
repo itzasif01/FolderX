@@ -74,6 +74,8 @@
   .ask { background: #2a2a2a; border: 1px solid #555; border-radius: 8px; padding: 9px 10px; display: none; }
   .ask.on { display: block; }
   .ask p { margin: 0 0 8px; }
+  .li .when { color: var(--dim); font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .li .tk { display: inline-block; min-width: 22px; color: var(--accent); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -84,7 +86,8 @@
 
 <div class="tabs">
   <button class="tab on" data-page="sortPage">Sort project</button>
-  <button class="tab" data-page="searchPage">Search footage</button>
+  <button class="tab" data-page="searchPage">Search</button>
+  <button class="tab" data-page="namePage">Name timeline</button>
 </div>
 
 <main>
@@ -135,6 +138,28 @@
     <div class="row"><button class="link" id="importBtn">Import a folder FolderX organized…</button></div>
   </section>
 
+  <!-- ------------------------------------------------ Name timeline -->
+  <section class="page" id="namePage">
+    <div class="card opts">
+      <label><input type="checkbox" id="optGeneric" checked> Only items with no real name (Graphic, Nested Sequence 53, C0047.MP4…)</label>
+      <label><input type="checkbox" id="optAI" checked> Look at clips FolderX doesn't know (AI, a few seconds each)</label>
+      <label><input type="checkbox" id="optWordsInName"> Add the spoken words to the names</label>
+      <div class="note" style="margin-top:4px">Renames the clips on the active timeline only. Every item, with what's said under it, is also saved as a timeline map file next to your project, for other AIs to read.</div>
+    </div>
+    <button class="btn wide" id="readBtn">Read timeline</button>
+    <div class="note" id="readProgress"></div>
+    <div class="card" id="nameCard" style="display:none">
+      <div class="chips" id="nameChips"></div>
+      <div class="list" id="nameList"></div>
+    </div>
+    <div class="row">
+      <button class="btn primary wide" id="renameBtn" disabled>Rename items</button>
+      <button class="btn" id="undoNamesBtn" disabled title="Give the clips their old names back">Undo names</button>
+    </div>
+    <div class="row"><button class="link" id="saveMapBtn" disabled>Save timeline map only</button></div>
+    <div class="msg" id="nameMsg"></div>
+  </section>
+
   <!-- ------------------------------------------------ Search -->
   <section class="page" id="searchPage">
     <div class="search">
@@ -155,5 +180,6 @@
 </main>
 
 <script src="js/main.js"></script>
+<script src="js/timeline.js"></script>
 </body>
 </html>

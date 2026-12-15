@@ -170,6 +170,80 @@ def premiere_lookup(paths):
     return {"items": items, "summary": summary}
 
 
+def premiere_words(ranges):
+    """Spoken words FolderX transcribed for each (asset, source start, source end) range."""
+    conn, _ = _conn()
+    out = []
+    try:
+        for item in ranges[:2000]:
+            try:
+                asset_id, start, end = int(item.get("asset_id")), float(item.get("start") or 0), float(item.get("end") or 0)
+            except (TypeError, ValueError):
+                out.append("")
+                continue
+            rows = conn.execute(
+                """SELECT text FROM transcripts WHERE asset_id = ? AND end_seconds > ? AND start_seconds < ?
+                   ORDER BY start_seconds LIMIT 12""", (asset_id, start, end)).fetchall()
+            text = " ".join((r["text"] or "").strip() for r in rows).strip()
+            out.append(text[:400])
+    finally:
+        conn.close()
+    return {"words": out}
+
+
+LABEL_PROMPT = """This is one frame from a video editor's timeline. Name what the shot shows,
+like a short b-roll label a video editor would write.
+
+Return JSON only: {"label": "2 to 6 words"}
+
+Rules:
+- Plain English, Title Case not needed. Examples: "Hands typing on laptop", "City street at night",
+  "Man talking to camera", "Phone showing a chat", "Product on white table".
+- Only what is visible. No camera words (close-up, shot of), no guesses about names, brands or emotions."""
+
+
+def premiere_describe(path, at_seconds):
+    """A 2-6 word label for one frame of a file FolderX hasn't analyzed (uses the local vision model)."""
+    import base64
+    import tempfile
+    path = str(path or "")
+    if not path or not os.path.isfile(path):
+        raise ValueError("file not found")
+    settings = _settings()
+    analyze.configure(settings)
+    work = Path(tempfile.mkdtemp(prefix="fx_label_", dir=str(config.CACHE_DIR) if config.CACHE_DIR.exists() else None))
+    frame = work / "frame.jpg"
+    try:
+        suffix = Path(path).suffix.lower()
+        if suffix in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic"):
+            from . import images
+            images.prepare(path, frame)
+        else:
+            for at in (max(0.0, float(at_seconds or 0)), 0.0):     # past the end of the file: use its first frame
+                subprocess.run([config.ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.3f}",
+                                "-i", path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y", str(frame)],
+                               capture_output=True, timeout=60,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if frame.is_file():
+                    break
+        if not frame.is_file():
+            raise RuntimeError("could not read a frame from this file")
+        answer = analyze.ollama_json(settings["vision_model"], LABEL_PROMPT, timeout=120, max_tokens=40,
+                                     images=[base64.b64encode(frame.read_bytes()).decode("ascii")])
+        label = re.sub(r"\s+", " ", str((answer or {}).get("label") or "")).strip().strip(".")
+        return {"label": label[:60]}
+    finally:
+        for f in work.glob("*"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+        try:
+            work.rmdir()
+        except OSError:
+            pass
+
+
 def open_in_explorer(path):
     if sys.platform.startswith("win"):
         subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
@@ -387,6 +461,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(paths, list):
                     return self._send(400, {"error": "paths must be a list"})
                 return self._send(200, premiere_lookup(paths))
+            if path == "/api/premiere/words":
+                ranges = body.get("ranges") or []
+                if not isinstance(ranges, list):
+                    return self._send(400, {"error": "ranges must be a list"})
+                return self._send(200, premiere_words(ranges))
+            if path == "/api/premiere/describe":
+                return self._send(200, premiere_describe(body.get("path"), body.get("time")))
             if path == "/api/open":
                 target = body.get("path") or ""
                 conn, _ = _conn()
