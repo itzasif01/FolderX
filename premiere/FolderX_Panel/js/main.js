@@ -190,24 +190,55 @@
     }
   }
 
+  // where things FolderX can't analyze go, so nothing is left lying around
+  const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|tiff?|psd|ai|heic|svg|eps|exr|tga)$/i;
+  const AUD_EXT = /\.(wav|mp3|aif|aiff|m4a|aac|flac|ogg|wma)$/i;
+  const VID_EXT = /\.(mp4|mov|mxf|avi|mkv|m4v|mts|m2ts|wmv|webm|r3d|braw|crm|3gp|mpg|mpeg|dv|prores)$/i;
+  function tidyBin(item, fx) {
+    const name = item.name || "";
+    if (item.isSequence) return ["00_Sequences"];
+    if (item.isAdjustment || /^adjustment layer/i.test(name)) return ["05_Graphics", "Adjustment-Layers"];
+    if (!item.path) {
+      if (/(color matte|black video|transparent video|bars and tone|counting leader)/i.test(name)) return ["05_Graphics", "Mattes"];
+      if (/(graphic|caption|title|text|subtitle)/i.test(name)) return ["05_Graphics", "Titles"];
+      return ["09_Other"];
+    }
+    if (/\.(aep|aepx|aegraphic|mogrt)$/i.test(item.path)) return ["05_Graphics", "After-Effects"];
+    if (item.offline || (fx && fx.offline)) return ["98_Offline"];
+    if (IMG_EXT.test(item.path)) return ["09_Not-Analyzed", "Images"];
+    if (AUD_EXT.test(item.path)) return ["09_Not-Analyzed", "Audio"];
+    if (VID_EXT.test(item.path) || item.isMulticam) return ["09_Not-Analyzed", "Video"];
+    return ["09_Other"];
+  }
+
   function buildPlan(info) {
-    const rename = $("optRename").checked, inside = $("optInside").checked;
+    const rename = $("optRename").checked, inside = $("optInside").checked, tidy = $("optTidy").checked;
     const plan = [], pending = [], offline = [];
-    let sorted = 0;
+    let sorted = 0, tidied = 0;
+    const prefix = inside ? ["FolderX"] : [];
     state.items.forEach((item, i) => {
-      const fx = info[i] || {};
-      if (!fx.ready && fx.offline) { offline.push({ item, fx }); return; }
-      if (!fx.ready) { pending.push({ item, fx }); return; }
-      const bin = (inside ? ["FolderX"] : []).concat(fx.category.split("/").filter(Boolean));
-      const name = rename && fx.new_filename ? fx.new_filename : item.name;
+      const fx = item.path ? (info[i] || {}) : {};
+      let bin, name = item.name, isTidy = false;
+      if (fx.ready) {
+        bin = prefix.concat(fx.category.split("/").filter(Boolean));
+        if (rename && fx.new_filename) name = fx.new_filename;
+      } else {
+        if (item.path && (item.offline || fx.offline)) offline.push({ item, fx });
+        else if (item.path && !/\.(aep|aepx|aegraphic|mogrt)$/i.test(item.path)) pending.push({ item, fx });
+        if (!tidy) return;
+        bin = prefix.concat(tidyBin(item, fx));
+        isTidy = true;
+      }
       if (sameList(item.binPath, bin) && item.name === name) { sorted++; return; }
-      plan.push({ nodeId: item.nodeId, bin, name, fromBin: item.binPath, fromBinId: item.binId, oldName: item.name });
+      if (isTidy) tidied++;
+      plan.push({ nodeId: item.nodeId, bin, name, fromBin: item.binPath, fromBinId: item.binId, oldName: item.name, tidy: isTidy });
     });
     state.plan = plan; state.pending = pending;
 
     $("planCard").style.display = "block";
     $("planChips").innerHTML =
-      (plan.length || (!sorted && !pending.length) ? `<span class="chip good">${plan.length} ready to sort</span>` : "") +
+      (plan.length || (!sorted && !pending.length) ? `<span class="chip good">${plan.length - tidied} ready to sort</span>` : "") +
+      (tidied ? `<span class="chip" title="Sequences, graphics, offline and not-analyzed files, put in bins by type">${tidied} tidied by type</span>` : "") +
       (sorted ? `<span class="chip done">${sorted} already sorted</span>` : "") +
       (pending.length ? `<span class="chip warn">${pending.length} not analyzed</span>` : "") +
       (offline.length ? `<span class="chip" title="These files aren't on this PC (Premiere shows them as offline)">${offline.length} offline</span>` : "");
@@ -217,13 +248,14 @@
       (plan.length > 400 ? `<div class="li note">…and ${plan.length - 400} more</div>` : "") +
       (!plan.length ? `<div class="li note">Nothing to change.</div>` : "");
     $("sortBtn").disabled = !plan.length;
-    $("sortBtn").textContent = plan.length ? `Sort ${plan.length} clip${plan.length > 1 ? "s" : ""}` : "Sort clips";
+    $("sortBtn").textContent = plan.length ? `Sort ${plan.length} item${plan.length > 1 ? "s" : ""}` : "Sort clips";
 
     $("pendingCard").style.display = pending.length ? "block" : "none";
     state.pendingFiles = [...new Set(pending.map((p) => p.item.path))];
     state.offlineCount = offline.length;
     if (pending.length) {
-      $("pendingText").innerHTML = `<b>${pending.length} clip${pending.length > 1 ? "s" : ""}</b> aren't analyzed by FolderX yet, so they stay where they are.` +
+      $("pendingText").innerHTML = `<b>${pending.length} clip${pending.length > 1 ? "s" : ""}</b> aren't analyzed by FolderX yet` +
+        (tidy ? `, so they go to <b>09_Not-Analyzed</b> for now. Analyze them to sort them properly.` : `, so they stay where they are.`) +
         `<div class="note" style="margin-top:3px">FolderX will analyze only these ${state.pendingFiles.length} file${state.pendingFiles.length > 1 ? "s" : ""} from this project, nothing else in their folders.` +
         (offline.length ? ` ${offline.length} offline file${offline.length > 1 ? "s are" : " is"} skipped (not on this PC).` : "") + `</div>`;
     }
@@ -232,18 +264,22 @@
   async function sortClips() {
     if (!state.plan.length) return;
     const n = state.plan.length;
-    const yes = await ask(`Sort ${n} clip${n > 1 ? "s" : ""} into FolderX bins${$("optRename").checked ? " and rename them in the project" : ""}? Files on your drive don't change, and you can undo.`, "Sort");
+    const yes = await ask(`Sort ${n} item${n > 1 ? "s" : ""} into bins${$("optRename").checked ? " and rename the analyzed clips" : ""}` +
+      `${$("optClean").checked ? ", then delete bins that end up empty" : ""}? Files on your drive don't change, and you can undo.`, "Sort");
     if (!yes) return;
     const btn = $("sortBtn");
     busy(btn, true, "Sorting…");
     try {
-      const result = await host("applySort", state.plan.map((p) => ({ nodeId: p.nodeId, bin: p.bin, name: p.name, fromBin: p.fromBin, fromBinId: p.fromBinId })));
+      const steps = state.plan.map((p) => ({ nodeId: p.nodeId, bin: p.bin, name: p.name, fromBin: p.fromBin, fromBinId: p.fromBinId }));
+      // whole project: every empty bin goes; only selected clips: only the bins they came from
+      const clean = !$("optClean").checked ? false : $("optSelected").checked ? [...new Set(state.plan.map((p) => p.fromBinId))] : true;
+      const result = await host("applySort", { steps, cleanBins: clean });
       if (result.undo && result.undo.items.length) {
         const stack = readUndo();
         stack.push(Object.assign({ at: new Date().toISOString() }, result.undo));
         writeUndo(stack);
       }
-      show("sortMsg", `Sorted ${result.done} clip${result.done === 1 ? "" : "s"}.` + (result.errors.length ? ` ${result.errors.length} failed: ${result.errors[0]}` : ""), result.errors.length ? "bad" : "good");
+      show("sortMsg", `Sorted ${result.done} item${result.done === 1 ? "" : "s"}.` + (result.removedBins ? ` Removed ${result.removedBins} empty bin${result.removedBins === 1 ? "" : "s"}.` : "") + (result.errors.length ? ` ${result.errors.length} failed: ${result.errors[0]}` : ""), result.errors.length ? "bad" : "good");
     } catch (e) {
       show("sortMsg", e.message, "bad");
     } finally {
@@ -405,8 +441,7 @@
   async function openResult(r) {
     const inside = $("optInside").checked;
     const category = (r.folder_category || "").split("/").filter(Boolean);
-    let bin = (inside ? ["FolderX"] : []).concat(category);
-    if (!bin.length) bin = ["FolderX"];
+    const bin = (inside ? ["FolderX"] : []).concat(category);      // nothing known: project root
     try {
       const result = await host("openClip", {
         path: r.path, start: r.start || 0, end: r.end || 0, markInOut: $("optInOut").checked,
@@ -444,7 +479,7 @@
   $("importBtn").onclick = importFolder;
   $("searchBtn").onclick = runSearch;
   $("query").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
-  ["optRename", "optInside"].forEach((id) => $(id).addEventListener("change", () => { if (state.items.length) checkProject(); }));
+  ["optRename", "optInside", "optTidy"].forEach((id) => $(id).addEventListener("change", () => { if (state.items.length) checkProject(); }));
 
   window.FX_PANEL = { state, api, host, ask, show, busy, esc, time, dataDir, pathLib, fs };
 

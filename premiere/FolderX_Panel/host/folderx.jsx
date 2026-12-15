@@ -55,29 +55,50 @@ var FX = (function () {
     }
 
     // ------------------------------------------------------------ walking the project
-    function walk(bin, binPath, binId, out) {
+    /* everything=true also lists sequences, adjustment layers, graphics and other items without a file,
+       so "Sort project" can tidy the whole project, not only the analyzed clips */
+    function walk(bin, binPath, binId, out, everything) {
         for (var i = 0; i < bin.children.numItems; i++) {
             var item = bin.children[i];
             if (!item) continue;
             if (item.type === BIN) {
-                walk(item, binPath.concat([item.name]), item.nodeId, out);
+                walk(item, binPath.concat([item.name]), item.nodeId, out, everything);
             } else if (item.type === CLIP || item.type === FILE) {
                 var isSeq = false;
                 try { isSeq = item.isSequence(); } catch (e) {}
-                if (isSeq) continue;
+                if (isSeq && !everything) continue;
                 var media = '';
                 try { media = item.getMediaPath(); } catch (e2) {}
-                if (!media) continue;
-                out.push({ nodeId: item.nodeId, name: item.name, path: media, binPath: binPath, binId: binId });
+                if (!media && !everything) continue;
+                var entry = { nodeId: item.nodeId, name: item.name, path: isSeq ? '' : (media || ''), binPath: binPath, binId: binId };
+                if (everything) {
+                    entry.isSequence = isSeq;
+                    try { entry.offline = !!item.isOffline(); } catch (e3) { entry.offline = false; }
+                    try { entry.isAdjustment = !!(item.isAdjustmentLayer && item.isAdjustmentLayer()); } catch (e4) { entry.isAdjustment = false; }
+                    try { entry.isMulticam = !!(item.isMulticamClip && item.isMulticamClip()); } catch (e5) { entry.isMulticam = false; }
+                }
+                out.push(entry);
             }
         }
     }
-    function allItems() {
+    function allItems(everything) {
         var out = [];
         var root = project().rootItem;
-        walk(root, [], root.nodeId, out);
+        walk(root, [], root.nodeId, out, !!everything);
         return out;
     }
+    /* delete bins that are empty (deepest first); returns what was deleted so undo can rebuild it */
+    function deleteEmptyBins(bin, parentId, only, deleted) {
+        for (var i = bin.children.numItems - 1; i >= 0; i--) {
+            var child = bin.children[i];
+            if (child && child.type === BIN) deleteEmptyBins(child, bin.nodeId, only, deleted);
+        }
+        if (!parentId || bin.children.numItems !== 0) return;      // no parent = the project root
+        if (only && !only[bin.nodeId]) return;
+        var record = { nodeId: bin.nodeId, name: bin.name, parentId: parentId };
+        try { bin.deleteBin(); deleted.push(record); } catch (e) {}
+    }
+
     function indexItems(bin, map) {
         map[bin.nodeId] = bin;
         for (var i = 0; i < bin.children.numItems; i++) {
@@ -255,7 +276,7 @@ var FX = (function () {
 
         listItems: function (onlySelected) {
             try {
-                var items = allItems();
+                var items = allItems(true);
                 if (onlySelected) {
                     var ids = selectedIds(), picked = [];
                     for (var i = 0; i < items.length; i++) if (ids[items[i].nodeId]) picked.push(items[i]);
@@ -266,10 +287,12 @@ var FX = (function () {
         },
 
         /* plan: [{nodeId, bin:[names], name}] ; returns an undo record */
+        /* plan: [steps] or {steps: [...], cleanBins: true | [binIds]} */
         applySort: function (planJson) {
             try {
-                var plan = parse(planJson), map = indexItems(project().rootItem, {});
-                var created = [], undo = [], done = 0, errors = [];
+                var parsed = parse(planJson), map = indexItems(project().rootItem, {});
+                var plan = parsed instanceof Array ? parsed : (parsed.steps || []);
+                var created = [], undo = [], done = 0, errors = [], deletedBins = [];
                 for (var i = 0; i < plan.length; i++) {
                     var step = plan[i], item = map[step.nodeId];
                     if (!item) { errors.push('Not in project anymore: ' + step.nodeId); continue; }
@@ -282,20 +305,43 @@ var FX = (function () {
                         done++;
                     } catch (e1) { errors.push(item.name + ': ' + e1); }
                 }
-                return ok({ done: done, errors: errors, undo: { items: undo, createdBins: created } });
+                if (!(parsed instanceof Array) && parsed.cleanBins) {
+                    var only = null;
+                    if (parsed.cleanBins instanceof Array) { only = {}; for (var c = 0; c < parsed.cleanBins.length; c++) only[parsed.cleanBins[c]] = true; }
+                    deleteEmptyBins(project().rootItem, null, only, deletedBins);
+                }
+                return ok({ done: done, errors: errors, removedBins: deletedBins.length,
+                            undo: { items: undo, createdBins: created, deletedBins: deletedBins } });
             } catch (e) { return fail(e); }
         },
 
         undoSort: function (undoJson) {
             try {
-                var record = parse(undoJson), map = indexItems(project().rootItem, {});
+                var record = parse(undoJson), root = project().rootItem, map = indexItems(root, {});
                 var done = 0, errors = [];
+                // first rebuild the old bins the sort deleted (parents before children)
+                var rebuilt = {}, used = {}, gone = record.deletedBins || [];
+                for (var d = gone.length - 1; d >= 0; d--) {
+                    var g = gone[d];
+                    var parent = rebuilt[g.parentId] || map[g.parentId] || root;
+                    if (parent.type !== BIN && parent.nodeId !== root.nodeId) parent = root;
+                    var nb = null;
+                    try { nb = parent.createBin(g.name); } catch (e0) {}
+                    if (!nb || !nb.nodeId) {
+                        nb = null;
+                        for (var k = parent.children.numItems - 1; k >= 0; k--) {
+                            var ch = parent.children[k];
+                            if (ch && ch.type === BIN && ch.name === g.name && !used[ch.nodeId]) { nb = ch; break; }
+                        }
+                    }
+                    if (nb) { rebuilt[g.nodeId] = nb; used[nb.nodeId] = true; }
+                }
                 for (var i = 0; i < record.items.length; i++) {
                     var it = record.items[i], item = map[it.nodeId];
                     if (!item) continue;
                     try {
-                        var bin = map[it.binId];
-                        var rootId = project().rootItem.nodeId;
+                        var bin = map[it.binId] || rebuilt[it.binId];
+                        var rootId = root.nodeId;
                         if (!bin || (bin.type !== BIN && bin.nodeId !== rootId)) bin = ensureBinPath(it.binPath, null);
                         item.moveBin(bin);
                         if (item.name !== it.name) item.name = it.name;
