@@ -79,7 +79,9 @@
   }
 
   function setOnline(on, job) {
+    const cameOnline = on && !state.online;
     state.online = on;
+    if (cameOnline && typeof loadSettings === "function") setTimeout(loadSettings, 0);
     $("offline").style.display = on ? "none" : "block";
     document.querySelectorAll(".page").forEach((p) => (p.style.opacity = on ? "1" : ".35"));
     const busy = on && job && job.state === "running";
@@ -305,6 +307,54 @@
     }, 1500);
   }
 
+  // ------------------------------------------------------------ Analysis settings (shared with the app)
+  const PRESET_NAME = { fast: "Fast", balanced: "Balanced", detailed: "Detailed" };
+  const set = { data: null, preset: "balanced", rate: 0, timer: null };
+
+  async function loadSettings() {
+    if (!state.online) return;
+    try { set.data = await api("/api/state"); } catch (e) { return; }
+    const s = set.data.settings;
+    const select = $("setModel");
+    const models = (set.data.models || []).filter((m) => !/^bge|embed/i.test(m));
+    if (s.vision_model && !models.includes(s.vision_model)) models.unshift(s.vision_model);
+    select.innerHTML = models.map((m) => `<option ${m === s.vision_model ? "selected" : ""}>${esc(m)}</option>`).join("");
+    set.preset = s.preset || "balanced";
+    set.rate = +s.frames_per_minute || 0;
+    showSettings();
+  }
+  function perMinute() {
+    if (set.rate > 0) return set.rate;
+    const p = set.data && set.data.presets && set.data.presets[set.preset];
+    return p ? p.per_minute : 10;
+  }
+  function showSettings() {
+    document.querySelectorAll("#setPreset button").forEach((b) => b.classList.toggle("on", !set.rate && b.dataset.p === set.preset));
+    if (document.activeElement !== $("setRate")) $("setRate").value = +perMinute().toFixed(1);
+    const spf = (set.data && set.data.settings.measured_seconds_per_frame) || 1.7;
+    const minutes = perMinute() * spf;
+    $("setEstimate").textContent = `≈ ${minutes < 90 ? Math.round(minutes) + " min" : (minutes / 60).toFixed(1) + " h"} of AI work per hour of busy footage`;
+    const model = $("setModel").value || "";
+    $("setSummary").textContent = "· " + model.replace(/-instruct$/, "") + " · " + (set.rate ? perMinute() + "/min" : PRESET_NAME[set.preset] || "");
+  }
+  function saveSettings(changes) {
+    api("/api/settings", changes).catch((e) => show("sortMsg", e.message, "bad"));
+  }
+  $("setModel").onchange = () => { showSettings(); saveSettings({ vision_model: $("setModel").value }); };
+  document.querySelectorAll("#setPreset button").forEach((b) => {
+    b.onclick = () => { set.preset = b.dataset.p; set.rate = 0; showSettings(); saveSettings({ preset: set.preset, frames_per_minute: 0 }); };
+  });
+  $("setRate").oninput = () => {
+    const v = parseFloat($("setRate").value);
+    if (!(v > 0)) return;
+    set.rate = Math.min(v, 600);
+    showSettings();
+    clearTimeout(set.timer);
+    set.timer = setTimeout(() => saveSettings({ frames_per_minute: set.rate }), 400);
+  };
+  $("setRate").onblur = showSettings;
+  window.addEventListener("focus", loadSettings);     // picks up changes made in the app window
+
   // ------------------------------------------------------------ Search
   async function runSearch() {
     const query = $("query").value.trim();
@@ -399,6 +449,7 @@
   window.FX_PANEL = { state, api, host, ask, show, busy, esc, time, dataDir, pathLib, fs };
 
   connect().then(async () => {
+    loadSettings();
     try { const p = await host("ping"); state.project = p.project; state.projectPath = p.path; } catch (e) {}
     refreshUndo();
     try { const job = state.online ? await api("/api/job") : null; if (job && job.state === "running") watchJob(); } catch (e) {}

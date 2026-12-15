@@ -569,6 +569,18 @@ $("rateValue").oninput = rateChanged;
 $("rateValue").onblur = showRate;
 document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => setMode(b.dataset.m));
 $("visionModel").onchange = () => api("/api/settings", {vision_model: $("visionModel").value});
+// settings changed in the Premiere panel: pick them up when this window gets focus
+window.addEventListener("focus", async () => {
+  try {
+    const fresh = await api("/api/state");
+    const s = fresh.settings;
+    state.settings = s; state.models = fresh.models;
+    fillModels($("visionModel"), fresh.models, s.vision_model);
+    fillModels($("reasoningModel"), fresh.models, s.reasoning_model);
+    customRate = +s.frames_per_minute || 0;
+    setPreset(s.preset || "balanced");
+  } catch (e) {}
+});
 $("reasoningModel").onchange = () => api("/api/settings", {reasoning_model: $("reasoningModel").value});
 $("searchBtn").onclick = search; $("query").onkeydown = (e) => { if (e.key === "Enter") search(); };
 $("orgBrowse").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) { $("orgRoot").value = r.path; orgHelp(); setMode(mode); } };

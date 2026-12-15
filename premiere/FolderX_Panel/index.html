@@ -74,6 +74,18 @@
   .ask { background: #2a2a2a; border: 1px solid #555; border-radius: 8px; padding: 9px 10px; display: none; }
   .ask.on { display: block; }
   .ask p { margin: 0 0 8px; }
+  details.card > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::after { content: "▸"; margin-left: auto; color: var(--dim); }
+  details.card[open] > summary::after { content: "▾"; }
+  .set { display: grid; grid-template-columns: 52px 1fr; gap: 7px 8px; align-items: center; margin-top: 9px; }
+  .set select, .set input { width: 100%; min-width: 0; }
+  .seg { display: flex; gap: 2px; background: #1b1b1b; border-radius: 6px; padding: 2px; }
+  .seg button { flex: 1; border: 0; background: none; color: var(--dim); border-radius: 4px; padding: 4px 0; cursor: pointer; }
+  .seg button.on { background: var(--card2); color: var(--text); font-weight: 600; }
+  .rate { display: flex; gap: 6px; align-items: center; }
+  .rate input { width: 64px; background: #1b1b1b; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; outline: none; }
+  .rate input:focus { border-color: var(--accent); }
   .li .when { color: var(--dim); font-variant-numeric: tabular-nums; margin-right: 4px; }
   .li .tk { display: inline-block; min-width: 22px; color: var(--accent); font-weight: 600; }
 </style>
@@ -106,6 +118,22 @@
       <label><input type="checkbox" id="optSelected"> Only the clips I selected in the Project panel</label>
       <div class="note" style="margin-top:4px">Only the Project panel changes. Files on your drive stay exactly as they are.</div>
     </div>
+
+    <details class="card" id="setCard">
+      <summary><b>Analysis settings</b><span class="note" id="setSummary"></span></summary>
+      <div class="set">
+        <span class="note">Model</span>
+        <select id="setModel" title="The AI that looks at your clips (same list as the FolderX app)"></select>
+        <span class="note">Rate</span>
+        <div class="seg" id="setPreset">
+          <button data-p="fast">Fast</button><button data-p="balanced">Balanced</button><button data-p="detailed">Detailed</button>
+        </div>
+        <span></span>
+        <div class="rate"><input type="number" id="setRate" min="0.1" step="any" title="Most frames the AI looks at per minute"><span class="note">frames / min</span></div>
+      </div>
+      <div class="note" id="setEstimate" style="margin-top:6px"></div>
+      <div class="note" style="margin-top:2px">Same settings as the FolderX app window; changing them here changes them there.</div>
+    </details>
 
     <button class="btn wide" id="checkBtn">Check project</button>
 
